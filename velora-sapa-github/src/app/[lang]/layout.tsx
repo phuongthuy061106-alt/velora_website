@@ -6,7 +6,6 @@ import { dict, isLang, LANGS } from "@/lib/i18n";
 import SmoothScroll from "@/components/SmoothScroll";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
-import ChatWidget from "@/components/ChatWidget";
 import CozeChat from "@/components/CozeChat";
 
 // Tiêu đề: Cormorant Garamond (serif cổ điển, nét thanh). Nội dung: Be Vietnam Pro (do người Việt thiết kế, dấu chuẩn).
@@ -67,7 +66,6 @@ export default async function LangLayout({
         <SiteHeader lang={lang} />
         <main id="main">{children}</main>
         <SiteFooter lang={lang} />
-        <ChatWidget lang={lang} />
         <CozeChat />
       </body>
     </html>
