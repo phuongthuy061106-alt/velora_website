@@ -19,7 +19,7 @@ const QUICK_PROMPTS = [
   "Tra cứu đơn đặt phòng",
 ];
 
-function FormattedMessage({ text }: { text: string }) {
+function FormattedMessage({ text, isUser }: { text: string; isUser: boolean }) {
   const lines = text.split("\n");
 
   const renderInline = (line: string) => {
@@ -30,15 +30,24 @@ function FormattedMessage({ text }: { text: string }) {
     return parts.map((part, idx) => {
       if (!part) return null;
 
-      // Ảnh Markdown hiển thị mã QR
+      // Ảnh Markdown hiển thị mã QR đặt cọc
       const imgMatch = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
       if (imgMatch) {
         return (
-          <div key={idx} className="my-2.5 flex flex-col items-start">
+          <div key={idx} style={{ margin: "10px 0" }}>
             <img
               src={imgMatch[2]}
               alt={imgMatch[1] || "QR Code"}
-              className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-1.5 shadow-sm"
+              style={{
+                width: "180px",
+                height: "180px",
+                borderRadius: "12px",
+                border: "1px solid #e7e5e4",
+                backgroundColor: "#ffffff",
+                padding: "6px",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                display: "block",
+              }}
             />
           </div>
         );
@@ -53,14 +62,19 @@ function FormattedMessage({ text }: { text: string }) {
             href={linkMatch[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline font-medium text-emerald-700 hover:text-emerald-900 break-all"
+            style={{
+              textDecoration: "underline",
+              fontWeight: 600,
+              color: isUser ? "#6ee7b7" : "#047857",
+              wordBreak: "break-all",
+            }}
           >
             {linkMatch[1]}
           </a>
         );
       }
 
-      // Link URL https://...
+      // Link trần https://...
       if (/^https?:\/\//.test(part)) {
         return (
           <a
@@ -68,7 +82,12 @@ function FormattedMessage({ text }: { text: string }) {
             href={part}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline font-medium text-emerald-700 hover:text-emerald-900 break-all"
+            style={{
+              textDecoration: "underline",
+              fontWeight: 600,
+              color: isUser ? "#6ee7b7" : "#047857",
+              wordBreak: "break-all",
+            }}
           >
             {part}
           </a>
@@ -79,7 +98,7 @@ function FormattedMessage({ text }: { text: string }) {
       const boldMatch = part.match(/^\*\*([^*]+)\*\*$/);
       if (boldMatch) {
         return (
-          <strong key={idx} className="font-semibold">
+          <strong key={idx} style={{ fontWeight: 600 }}>
             {boldMatch[1]}
           </strong>
         );
@@ -90,9 +109,9 @@ function FormattedMessage({ text }: { text: string }) {
   };
 
   return (
-    <div className="space-y-1 text-sm leading-relaxed break-words">
+    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
       {lines.map((line, i) => {
-        if (!line.trim()) return <div key={i} className="h-1.5" />;
+        if (!line.trim()) return <div key={i} style={{ height: "6px" }} />;
         return <div key={i}>{renderInline(line)}</div>;
       })}
     </div>
@@ -159,33 +178,103 @@ export default function CozeChat() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-[9999] font-sans">
-      {/* Cửa sổ khung chat nổi */}
+    <div
+      style={{
+        position: "fixed",
+        bottom: "24px",
+        right: "24px",
+        zIndex: 99999,
+        fontFamily: "var(--font-bevn), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      }}
+    >
+      {/* Cửa sổ khung chat */}
       {isOpen && (
-        <div className="mb-3 w-[350px] sm:w-[400px] h-[540px] max-h-[80vh] bg-white rounded-2xl shadow-2xl border border-stone-200 flex flex-col overflow-hidden">
+        <div
+          style={{
+            marginBottom: "12px",
+            width: "380px",
+            maxWidth: "calc(100vw - 32px)",
+            height: "560px",
+            maxHeight: "80vh",
+            backgroundColor: "#ffffff",
+            borderRadius: "20px",
+            boxShadow: "0 20px 40px rgba(0, 0, 0, 0.25)",
+            border: "1px solid #e7e5e4",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
           {/* Header */}
-          <div className="bg-[#1c1917] text-white px-4 py-3.5 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-emerald-700/90 flex items-center justify-center text-base font-bold">
+          <div
+            style={{
+              backgroundColor: "#1c1917",
+              color: "#ffffff",
+              padding: "14px 16px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <div
+                style={{
+                  width: "36px",
+                  height: "36px",
+                  borderRadius: "50%",
+                  backgroundColor: "#047857",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontWeight: "bold",
+                  fontSize: "16px",
+                }}
+              >
                 V
               </div>
               <div>
-                <div className="font-semibold text-sm leading-tight">
+                <div style={{ fontWeight: 600, fontSize: "14px", lineHeight: 1.2 }}>
                   Velora AI Concierge
                 </div>
-                <div className="text-[11px] text-emerald-300 flex items-center gap-1.5 mt-0.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
-                  Lễ tân ảo Google Gemini
+                <div
+                  style={{
+                    fontSize: "11px",
+                    color: "#6ee7b7",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    marginTop: "2px",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "7px",
+                      height: "7px",
+                      borderRadius: "50%",
+                      backgroundColor: "#34d399",
+                      display: "inline-block",
+                    }}
+                  />
+                  Lễ tân trực tuyến 24/7
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
               <button
                 type="button"
                 onClick={handleReset}
                 title="Tạo cuộc trò chuyện mới"
-                className="p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition text-xs"
+                style={{
+                  background: "rgba(255, 255, 255, 0.12)",
+                  color: "#d6d3d1",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "4px 8px",
+                  fontSize: "11px",
+                  cursor: "pointer",
+                }}
               >
                 Làm mới
               </button>
@@ -193,7 +282,15 @@ export default function CozeChat() {
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="Đóng khung chat"
-                className="p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition text-lg leading-none"
+                style={{
+                  background: "none",
+                  color: "#d6d3d1",
+                  border: "none",
+                  fontSize: "20px",
+                  lineHeight: 1,
+                  padding: "4px 6px",
+                  cursor: "pointer",
+                }}
               >
                 ×
               </button>
@@ -201,29 +298,60 @@ export default function CozeChat() {
           </div>
 
           {/* Danh sách tin nhắn */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-stone-50">
+          <div
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: "16px",
+              backgroundColor: "#f5f5f4",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
             {messages.map((msg, idx) => (
               <div
                 key={idx}
-                className={`flex ${
-                  msg.role === "user" ? "justify-end" : "justify-start"
-                }`}
+                style={{
+                  display: "flex",
+                  justifyContent: msg.role === "user" ? "flex-end" : "flex-start",
+                }}
               >
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 shadow-sm ${
-                    msg.role === "user"
-                      ? "bg-[#1c1917] text-white rounded-br-sm"
-                      : "bg-white text-stone-800 border border-stone-200/80 rounded-bl-sm"
-                  }`}
+                  style={{
+                    maxWidth: "85%",
+                    borderRadius: "16px",
+                    borderBottomRightRadius: msg.role === "user" ? "4px" : "16px",
+                    borderBottomLeftRadius: msg.role === "assistant" ? "4px" : "16px",
+                    padding: "10px 14px",
+                    backgroundColor: msg.role === "user" ? "#1c1917" : "#ffffff",
+                    color: msg.role === "user" ? "#ffffff" : "#292524",
+                    border: msg.role === "assistant" ? "1px solid #e7e5e4" : "none",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
+                    fontSize: "13.5px",
+                    lineHeight: 1.5,
+                    wordBreak: "break-word",
+                  }}
                 >
-                  <FormattedMessage text={msg.content} />
+                  <FormattedMessage text={msg.content} isUser={msg.role === "user"} />
                 </div>
               </div>
             ))}
 
             {isLoading && (
-              <div className="flex justify-start">
-                <div className="bg-white text-stone-500 border border-stone-200/80 rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs shadow-sm">
+              <div style={{ display: "flex", justifyContent: "flex-start" }}>
+                <div
+                  style={{
+                    backgroundColor: "#ffffff",
+                    color: "#78716c",
+                    border: "1px solid #e7e5e4",
+                    borderRadius: "16px",
+                    borderBottomLeftRadius: "4px",
+                    padding: "8px 14px",
+                    fontSize: "12px",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
+                  }}
+                >
                   AI Concierge đang kiểm tra thông tin...
                 </div>
               </div>
@@ -234,13 +362,31 @@ export default function CozeChat() {
 
           {/* Gợi ý câu hỏi nhanh */}
           {messages.length === 1 && !isLoading && (
-            <div className="px-3 py-2 bg-stone-50 border-t border-stone-100 flex flex-wrap gap-1.5 shrink-0">
+            <div
+              style={{
+                padding: "8px 12px",
+                backgroundColor: "#f5f5f4",
+                borderTop: "1px solid #e7e5e4",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "6px",
+                flexShrink: 0,
+              }}
+            >
               {QUICK_PROMPTS.map((q, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => sendMessage(q)}
-                  className="text-xs bg-white hover:bg-emerald-50 text-stone-700 hover:text-emerald-800 border border-stone-200 rounded-full px-3 py-1 transition"
+                  style={{
+                    fontSize: "11.5px",
+                    backgroundColor: "#ffffff",
+                    color: "#44403c",
+                    border: "1px solid #d6d3d1",
+                    borderRadius: "9999px",
+                    padding: "4px 10px",
+                    cursor: "pointer",
+                  }}
                 >
                   {q}
                 </button>
@@ -254,20 +400,47 @@ export default function CozeChat() {
               e.preventDefault();
               sendMessage();
             }}
-            className="p-3 bg-white border-t border-stone-200 flex items-center gap-2 shrink-0"
+            style={{
+              padding: "10px 12px",
+              backgroundColor: "#ffffff",
+              borderTop: "1px solid #e7e5e4",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              flexShrink: 0,
+            }}
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Nhập câu hỏi hoặc yêu cầu đặt phòng..."
+              placeholder="Nhập câu hỏi hoặc yêu cầu..."
               disabled={isLoading}
-              className="flex-1 text-sm text-stone-800 bg-stone-100 rounded-full px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-700/40 disabled:opacity-60"
+              style={{
+                flex: 1,
+                fontSize: "13.5px",
+                color: "#1c1917",
+                backgroundColor: "#f5f5f4",
+                border: "1px solid #e7e5e4",
+                borderRadius: "9999px",
+                padding: "9px 14px",
+                outline: "none",
+              }}
             />
             <button
               type="submit"
               disabled={isLoading || !input.trim()}
-              className="bg-[#1c1917] hover:bg-stone-800 disabled:bg-stone-300 text-white rounded-full px-4 py-2.5 text-sm font-medium transition shrink-0"
+              style={{
+                backgroundColor: isLoading || !input.trim() ? "#d6d3d1" : "#1c1917",
+                color: "#ffffff",
+                border: "none",
+                borderRadius: "9999px",
+                padding: "9px 16px",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: isLoading || !input.trim() ? "not-allowed" : "pointer",
+                flexShrink: 0,
+              }}
             >
               Gửi
             </button>
@@ -275,15 +448,29 @@ export default function CozeChat() {
         </div>
       )}
 
-      {/* Nút bong bóng mở chat ở góc phải màn hình */}
+      {/* Nút bong bóng mở chat cố định góc dưới phải */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label="Mở khung chat Velora AI Concierge"
-        className="ml-auto flex items-center gap-2.5 bg-[#1c1917] hover:bg-stone-800 text-white px-5 py-3.5 rounded-full shadow-xl transition transform hover:scale-[1.02]"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          backgroundColor: "#1c1917",
+          color: "#ffffff",
+          padding: "12px 20px",
+          borderRadius: "9999px",
+          boxShadow: "0 10px 25px rgba(0, 0, 0, 0.25)",
+          border: "1px solid rgba(255, 255, 255, 0.15)",
+          cursor: "pointer",
+          fontSize: "14px",
+          fontWeight: 600,
+          marginLeft: "auto",
+        }}
       >
-        <span className="text-base">💬</span>
-        <span className="font-semibold text-sm">Velora AI Concierge</span>
+        <span style={{ fontSize: "16px" }}>💬</span>
+        <span>Velora AI Concierge</span>
       </button>
     </div>
   );
