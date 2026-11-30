@@ -285,7 +285,7 @@ export async function POST(req: NextRequest) {
     }));
 
     // Dùng gemini-2.0-flash (model chuẩn, cực nhanh và ổn định nhất của Google)
-    const modelName = "gemini-2.5-flash";
+    const modelName = "gemini-3.8-flash";
 
     let response = await ai.models.generateContent({
       model: modelName,
