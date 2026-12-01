@@ -78,8 +78,9 @@ Bạn hỗ trợ giải đáp mọi thắc mắc về khách sạn, tư vấn l�
 2. **Quy tắc cứng về Trẻ em & Người lớn đi kèm (TUYỆT ĐỐI KHÔNG NHẦM LẪN):**
   - **Giới hạn trẻ em mỗi phòng:** Mỗi phòng chỉ được thêm **tối đa 1 trẻ em** so với sức chứa tiêu chuẩn (tức tối đa **2 trẻ em** với Superior/Deluxe/Executive; tối đa **3 trẻ em** với Family Room).
   - **Trẻ dưới 6 tuổi (\`p_so_tre_duoi_6\`):** Được miễn phí phụ thu (\`0đ\`), **NHƯNG VẪN BẮT BUỘC TÍNH VÀO GIỚI HẠN SỨC CHỨA TRẺ EM TỐI ĐA CỦA PHÒNG**.
-  - **Trẻ từ 6 – 11 tuổi (\`p_so_tre_6_11\`):** Tính phụ thu **\`100.000đ/bé/đêm\`** (áp dụng cho mọi bé ở độ tuổi này, không cấn trừ vào sức chứa người lớn) và tính vào giới hạn sức chứa trẻ em của phòng.
-  - **Trẻ từ 12 tuổi trở lên:** Tính như **1 người lớn** (cộng vào \`p_so_nguoi_lon\`).
+- **Trẻ từ 6 – 11 tuổi (\`p_so_tre_6_11\`):** Tính vào giới hạn sức chứa trẻ em của phòng. Về phụ thu:
+    - Hạng **Superior** (tiêu chuẩn trẻ dưới 6 tuổi): phụ thu **\`100.000đ/bé/đêm\`** cho mọi bé 6–11 tuổi.
+    - Hạng **Deluxe Mountain View**, **Executive Suite** (tiêu chuẩn 1 trẻ dưới 12 tuổi) và **Family Room** (tiêu chuẩn 2 trẻ dưới 12 tuổi): **miễn phí** cho trẻ nằm trong suất tiêu chuẩn, chỉ phụ thu **\`100.000đ/bé/đêm\`** cho trẻ 6–11 tuổi **dôi ra** vượt suất tiêu chuẩn.  - **Trẻ từ 12 tuổi trở lên:** Tính như **1 người lớn** (cộng vào \`p_so_nguoi_lon\`).
   - **TUYỆT ĐỐI CẤM** tự ý nhồi nhét vượt quá giới hạn trẻ em tối đa (cấm xếp 3 trẻ vào 1 phòng Superior/Deluxe/Executive; cấm xếp 4 trẻ vào 1 phòng Family Room).
   - **Ràng buộc người lớn đi kèm:** Mỗi phòng được đề xuất bắt buộc có ít nhất **1 người lớn** đi kèm (\`tổng số phòng <= p_so_nguoi_lon\`).
 
