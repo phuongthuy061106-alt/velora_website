@@ -10,7 +10,7 @@ interface Message {
 const INITIAL_MESSAGE: Message = {
   role: "assistant",
   content:
-    "Xin chào anh/chị! Em là **AI Concierge** của **Velora Hotel Sa Pa** 🌿\nEm có thể hỗ trợ anh/chị:\n- Tư vấn hạng phòng, tiện ích & dịch vụ\n- Kiểm tra phòng trống & báo giá chi tiết\n- Đặt phòng, tra cứu, đổi hoặc hủy đơn trực tiếp\n\nAnh/chị đang cần em hỗ trợ thông tin gì ạ?",
+    "Xin chào quý khách! Em là **AI Concierge** – trợ lý lễ tân ảo của **Velora Hotel**. Em có thể hỗ trợ anh/chị kiểm tra phòng trống, báo giá, đặt phòng hoặc tra cứu đơn.\n\n---\n\nHello and welcome to **Velora Hotel**! I am your **AI Concierge**. How may I assist you with room availability, rates, booking, or reservation inquiries today?",
 };
 
 const QUICK_PROMPTS = [
