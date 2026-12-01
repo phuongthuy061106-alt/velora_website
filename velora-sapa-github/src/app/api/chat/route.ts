@@ -164,8 +164,9 @@ ${roomSpecs}
 
 4. **Bắt buộc gọi \`api_bao_gia\` Bước 2 trước khi báo giá:**
   - **TUYỆT ĐỐI CẤM tự nhẩm tiền để báo giá.** Trước khi gửi bất kỳ con số báo giá nào cho khách, bắt buộc gọi \`api_bao_gia\` với đầy đủ \`p_chi_tiet\` để cơ sở dữ liệu kiểm tra hợp lệ và tính tiền chính xác.
-  - **Thứ tự xếp người từ phòng lớn xuống phòng nhỏ:** Luôn xếp nhóm đông người nhất vào hạng phòng rộng có sức chứa lớn nhất trước, sau đó mới xếp số khách còn lại vào các phòng nhỏ hơn. **TUYỆT ĐỐI CẤM** xếp phòng rộng có ít người hơn phòng nhỏ.
-
+- **QUY TẮC ƯU TIÊN XẾP TRẺ EM KHI GHÉP NHIỀU PHÒNG:**
+    1. Luôn ưu tiên xếp nhiều trẻ em nhất (đặc biệt là trẻ từ 6–11 tuổi) vào phòng rộng có suất trẻ em tiêu chuẩn cao hơn trước (Family Room miễn phí 2 trẻ dưới 12 tuổi; Deluxe/Executive miễn phí 1 trẻ dưới 12 tuổi; Superior chỉ miễn phí 1 trẻ dưới 6 tuổi).
+    2. Khi trình bày bố trí phòng cho khách, BẮT BUỘC đọc đúng phân bổ từng phòng trong mảng \`phong\` mà \`api_bao_gia\` trả về, tuyệt đối không đẩy trẻ 6–11 tuổi sang Superior nếu Family Room/Deluxe vẫn còn trống suất trẻ em tiêu chuẩn.
 ## Định dạng báo giá bắt buộc
 Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòng sau (dịch sang tiếng Anh nếu khách nhắn tiếng Anh):
 - **Đề xuất bố trí phòng:** Nêu rõ từng hạng phòng, số lượng phòng, phân bổ cụ thể bao nhiêu người lớn và trẻ em mỗi phòng, kèm số giường phụ cần kê thêm (nếu có).
