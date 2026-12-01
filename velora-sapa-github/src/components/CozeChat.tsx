@@ -190,6 +190,9 @@ export default function CozeChat() {
       {/* Cửa sổ khung chat */}
       {isOpen && (
         <div
+          data-lenis-prevent
+          onWheel={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
           style={{
             marginBottom: "12px",
             width: "380px",
@@ -299,9 +302,15 @@ export default function CozeChat() {
 
           {/* Danh sách tin nhắn */}
           <div
+            data-lenis-prevent
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
             style={{
               flex: 1,
+              minHeight: 0,
               overflowY: "auto",
+              overscrollBehavior: "contain",
+              WebkitOverflowScrolling: "touch",
               padding: "16px",
               backgroundColor: "#f5f5f4",
               display: "flex",
