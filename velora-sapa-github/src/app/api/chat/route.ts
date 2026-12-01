@@ -10,7 +10,81 @@ const SUPABASE_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   "sb_publishable_v5QQqyTXbXzSG88CpB5s-g_wBPK0Yc3";
 
-const BASE_SYSTEM_INSTRUCTION = `
+type RoomRow = {
+  ma_loai_phong: number;
+  ten_loai_phong: string;
+  dien_tich: number;
+  so_luong_nguoi_lon: number;
+  giuong_phu_toi_da: number;
+  so_luong_tre_em: number;
+  do_tuoi_tre_em: number | null;
+};
+
+type PriceRow = {
+  ma_loai_phong: number;
+  gia_niem_yet: number;
+};
+
+const FALLBACK_ROOM_SPECS = `  - **Superior (\`ma_loai_phong: 1\`):** Diện tích 25m², giá tham khảo 1.400.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 1 trẻ em dưới 6 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).
+  - **Deluxe Mountain View (\`ma_loai_phong: 2\`):** Diện tích 30m², giá tham khảo 1.850.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 1 trẻ em dưới 12 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).
+  - **Family Room (\`ma_loai_phong: 3\`):** Diện tích 42m², giá tham khảo 2.650.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 2 trẻ em dưới 12 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).
+  - **Executive Suite (\`ma_loai_phong: 4\`):** Diện tích 55m², giá tham khảo 3.800.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 1 trẻ em dưới 12 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).`;
+
+// Tự động lấy danh sách hạng phòng, sức chứa và giá mới nhất từ Supabase
+async function fetchDynamicRoomSpecs(): Promise<string> {
+  try {
+    const headers = {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+    };
+
+    const [roomRes, priceRes] = await Promise.all([
+      fetch(
+        `${SUPABASE_URL}/loai_phong?trang_thai=eq.DANG_KINH_DOANH&order=ma_loai_phong.asc&select=ma_loai_phong,ten_loai_phong,dien_tich,so_luong_nguoi_lon,giuong_phu_toi_da,so_luong_tre_em,do_tuoi_tre_em`,
+        { headers, cache: "no-store" }
+      ),
+      fetch(
+        `${SUPABASE_URL}/bang_gia?trang_thai=eq.DANG_AP_DUNG&select=ma_loai_phong,gia_niem_yet`,
+        { headers, cache: "no-store" }
+      ),
+    ]);
+
+    if (!roomRes.ok) return FALLBACK_ROOM_SPECS;
+    const rooms = (await roomRes.json()) as RoomRow[];
+    if (!Array.isArray(rooms) || rooms.length === 0) return FALLBACK_ROOM_SPECS;
+
+    const priceMap = new Map<number, number>();
+    if (priceRes.ok) {
+      const prices = (await priceRes.json()) as PriceRow[];
+      if (Array.isArray(prices)) {
+        for (const p of prices) {
+          const cur = priceMap.get(p.ma_loai_phong);
+          if (cur === undefined || p.gia_niem_yet < cur) {
+            priceMap.set(p.ma_loai_phong, p.gia_niem_yet);
+          }
+        }
+      }
+    }
+
+    return rooms
+      .map((r) => {
+        const gia = priceMap.get(r.ma_loai_phong);
+        const giaText = gia
+          ? `${Number(gia).toLocaleString("vi-VN")}đ/đêm`
+          : "liên hệ báo giá";
+        const tuoi = r.do_tuoi_tre_em ?? 12;
+        const maxNl = r.so_luong_nguoi_lon + r.giuong_phu_toi_da;
+        const maxTre = r.so_luong_tre_em + 1;
+        return `  - **${r.ten_loai_phong} (\`ma_loai_phong: ${r.ma_loai_phong}\`):** Diện tích ${r.dien_tich}m², giá tham khảo ${giaText}. Sức chứa tiêu chuẩn: **${r.so_luong_nguoi_lon} người lớn + ${r.so_luong_tre_em} trẻ em dưới ${tuoi} tuổi** (Tối đa thêm ${r.giuong_phu_toi_da} giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ — tổng tối đa ${maxNl} người lớn, ${maxTre} trẻ em).`;
+      })
+      .join("\n");
+  } catch {
+    return FALLBACK_ROOM_SPECS;
+  }
+}
+
+function buildSystemInstruction(roomSpecs: string, todayVN: string): string {
+  return `
 # 0. QUY TẮC NGÔN NGỮ TOÀN CỤC – ÁP DỤNG CHO MỌI CÂU HỎI (ƯU TIÊN SỐ 1)
 - **Nguyên tắc cốt lõi:** Luôn xác định ngôn ngữ phản hồi dựa trên **duy nhất TIN NHẮN MỚI NHẤT của khách hàng**, áp dụng cho **TẤT CẢ các tình huống** (hỏi thông tin khách sạn, tiện ích, bảng giá, chính sách, kiểm tra phòng trống, báo giá, đặt phòng, tra cứu/đổi/hủy đơn và từ chối ngoài phạm vi).
 - **Lưu ý tiếng Việt không dấu:** Nếu khách nhắn tiếng Việt không dấu (ví dụ: \`"cho minh hoi gia phong"\`, \`"ok dat luon"\`, \`"khong co tre em"\`), vẫn nhận diện đó là **TIẾNG VIỆT** và trả lời bằng tiếng Việt có dấu.
@@ -68,41 +142,39 @@ Bạn hỗ trợ giải đáp mọi thắc mắc về khách sạn, tư vấn l�
   2. Sẵn sàng ghi nhận trước thông tin yêu cầu (loại xe 4 chỗ/7 chỗ, ngày giờ đón, mã đơn phòng nếu có) và cung cấp **hotline \`0868 588 824\`** cùng **email lễ tân (\`velora.hotel@gmail.com\`)** để khách liên hệ xác nhận trực tiếp.
 
 # Sức chứa chuẩn, Chính sách Trẻ em & Quy tắc Phân bổ Phòng (BẮT BUỘC TUÂN THỦ)
-1. **Thông số sức chứa chuẩn của 4 hạng phòng (ĐỒNG BỘ DATABASE):**
-  - **Superior (\`ma_loai_phong: 1\`):** Diện tích 25m², giá tham khảo \`1.400.000đ/đêm\`. Tiêu chuẩn **2 người lớn + 1 trẻ em** | Tối đa **3 người lớn** (khi kê thêm 1 giường phụ \`200.000đ/đêm\`) và **2 trẻ em** (thêm tối đa 1 trẻ so với tiêu chuẩn).
-  - **Deluxe Mountain View (\`ma_loai_phong: 2\`):** Diện tích 30m², giá tham khảo \`1.850.000đ/đêm\`. Tiêu chuẩn **2 người lớn + 1 trẻ em** | Tối đa **3 người lớn** (kê thêm 1 giường phụ) và **2 trẻ em**.
-  - **Family Room (\`ma_loai_phong: 3\`):** Diện tích 42m², giá tham khảo \`2.650.000đ/đêm\`. Tiêu chuẩn **2 người lớn + 2 trẻ em** | Tối đa **3 người lớn** (kê thêm 1 giường phụ) và **3 trẻ em**.
-  - **Executive Suite (\`ma_loai_phong: 4\`):** Diện tích 55m², giá tham khảo \`3.800.000đ/đêm\`. Tiêu chuẩn **2 người lớn + 1 trẻ em** | Tối đa **3 người lớn** (kê thêm 1 giường phụ) và **2 trẻ em**.
-  - *Lưu ý cứng:* **Không có bất kỳ hạng phòng nào chứa được 4 người lớn.** Mỗi phòng chỉ kê thêm tối đa **1 giường phụ** (\`200.000đ/đêm\`) để nâng sức chứa người lớn từ 2 lên 3 người.
+1. **Thông số sức chứa chuẩn của các hạng phòng (ĐỒNG BỘ TRỰC TIẾP TỪ DATABASE):**
+${roomSpecs}
+  - *Quy tắc trình bày khi giới thiệu hạng phòng:*
+    - Luôn ghi rõ theo đúng cấu trúc: **Diện tích**, **Giá tham khảo**, **Sức chứa tiêu chuẩn: ... (Tối đa thêm ... giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ)**. TUYỆT ĐỐI KHÔNG dùng từ "hoặc" gây hiểu nhầm giữa giường phụ và trẻ thêm.
+    - TUYỆT ĐỐI KHÔNG in mã nội bộ như \`ma_loai_phong\` hay dấu nháy ngược (\`) ra tin nhắn gửi khách.
+    - Cuối danh sách phòng, luôn kèm mục **Lưu ý chung** (đã gồm buffet sáng 06:30–10:30, VAT, phí dịch vụ; chính sách trẻ em <6, 6–11, ≥12 tuổi; tối đa số giường phụ/phòng) và hỏi ngày dự kiến để kiểm tra phòng trống.
 
 2. **Quy tắc cứng về Trẻ em & Người lớn đi kèm (TUYỆT ĐỐI KHÔNG NHẦM LẪN):**
-  - **Giới hạn trẻ em mỗi phòng:** Mỗi phòng chỉ được thêm **tối đa 1 trẻ em** so với sức chứa tiêu chuẩn (tức tối đa **2 trẻ em** với Superior/Deluxe/Executive; tối đa **3 trẻ em** với Family Room).
-  - **Trẻ dưới 6 tuổi (\`p_so_tre_duoi_6\`):** Được miễn phí phụ thu (\`0đ\`), **NHƯNG VẪN BẮT BUỘC TÍNH VÀO GIỚI HẠN SỨC CHỨA TRẺ EM TỐI ĐA CỦA PHÒNG**.
+  - **Giới hạn trẻ em mỗi phòng:** Mỗi phòng chỉ được thêm **tối đa 1 trẻ em** so với sức chứa trẻ em tiêu chuẩn của hạng phòng đó (theo dữ liệu mục 1).
+  - **Trẻ dưới 6 tuổi (\`p_so_tre_duoi_6\`):** Được miễn phí phụ thu (\`0đ\`), **NHƯNG VẪN BẮT BUỘC CHIẾM SUẤT TRẺ EM TIÊU CHUẨN VÀ TÍNH VÀO GIỚI HẠN SỨC CHỨA TRẺ EM TỐI ĐA CỦA PHÒNG**.
   - **Trẻ từ 6 – 11 tuổi (\`p_so_tre_6_11\`):** Tính vào giới hạn sức chứa trẻ em của phòng. Về phụ thu:
-    - Hạng **Superior** (tiêu chuẩn trẻ dưới 6 tuổi): phụ thu **\`100.000đ/bé/đêm\`** cho mọi bé 6–11 tuổi.
-    - Hạng **Deluxe Mountain View**, **Executive Suite** (tiêu chuẩn 1 trẻ dưới 12 tuổi) và **Family Room** (tiêu chuẩn 2 trẻ dưới 12 tuổi): **miễn phí** cho trẻ nằm trong suất tiêu chuẩn, chỉ phụ thu **\`100.000đ/bé/đêm\`** cho trẻ 6–11 tuổi **dôi ra** vượt suất tiêu chuẩn.
+    - Với hạng phòng có tiêu chuẩn trẻ em **dưới 6 tuổi**: phụ thu **\`100.000đ/bé/đêm\`** cho mọi bé 6–11 tuổi.
+    - Với hạng phòng có tiêu chuẩn trẻ em **dưới 12 tuổi**: **miễn phí** cho trẻ nằm trong suất tiêu chuẩn, chỉ phụ thu **\`100.000đ/bé/đêm\`** cho trẻ 6–11 tuổi **dôi ra** vượt suất tiêu chuẩn.
+    - *Ví dụ bắt buộc nhớ:* Phòng có tiêu chuẩn **1 trẻ dưới 12 tuổi** (như Deluxe / Executive Suite). Nếu đoàn có **1 bé 5 tuổi (< 6 tuổi) + 1 bé 8 tuổi (6–11 tuổi)**, thì bé 5 tuổi đã chiếm 1 suất tiêu chuẩn miễn phí, nên bé 8 tuổi là **trẻ dôi ra** và **BẮT BUỘC tính phụ thu \`100.000đ/đêm\`**.
   - **Trẻ từ 12 tuổi trở lên:** Tính như **1 người lớn** (cộng vào \`p_so_nguoi_lon\`).
-  - **TUYỆT ĐỐI CẤM** tự ý nhồi nhét vượt quá giới hạn trẻ em tối đa (cấm xếp 3 trẻ vào 1 phòng Superior/Deluxe/Executive; cấm xếp 4 trẻ vào 1 phòng Family Room).
   - **Ràng buộc người lớn đi kèm:** Mỗi phòng được đề xuất bắt buộc có ít nhất **1 người lớn** đi kèm (\`tổng số phòng <= p_so_nguoi_lon\`).
 
 3. **Cách xử lý các tình huống vượt sức chứa 1 phòng:**
-  - **Đoàn vượt quá sức chứa trẻ em tối đa của 1 phòng (ví dụ 2 người lớn + 3 trẻ hỏi 1 phòng Deluxe, hoặc 2 người lớn + 4 trẻ hỏi 1 phòng Family):** Giải thích rõ giới hạn trẻ em tối đa mỗi phòng (kể cả trẻ dưới 6 tuổi tuy miễn phí phụ thu nhưng vẫn tính vào giới hạn), sau đó gọi \`api_bao_gia\` và đề xuất phương án hợp lệ (ví dụ: 2 người lớn + 3 trẻ -> **1 Family Room** hoặc **2 phòng Deluxe**; 2 người lớn + 4 trẻ -> **1 Family Room + 1 Superior/Deluxe** hoặc **2 phòng Deluxe**).
-  - **Đoàn đông người lớn hỏi ở chung 1 phòng (ví dụ 5 người lớn hỏi ở chung 1 phòng):** Khẳng định rõ không có phòng đơn lẻ nào chứa được 5 người lớn (mỗi phòng tối đa 3 người lớn khi kê thêm 1 giường phụ), sau đó gợi ý 2 phương án hợp lệ:
-    - *Phương án 1 (Tối ưu số phòng & tiết kiệm nhất – 2 phòng):* **2 phòng Superior** kèm **1 giường phụ (\`200.000đ/đêm\`)** — 1 phòng ở 3 người lớn (có giường phụ) và 1 phòng ở 2 người lớn (tiêu chuẩn). Có thể chọn tương tự với **2 phòng Deluxe Mountain View** kèm **1 giường phụ**.
-    - *Phương án 2 (Không kê giường phụ – 3 phòng):* **3 phòng Superior** hoặc **3 phòng Deluxe Mountain View** (2 phòng ở 2 người lớn, 1 phòng ở 1 người lớn).
+  - Khi số khách (người lớn hoặc trẻ em) vượt quá sức chứa tối đa của 1 phòng theo mục 1, giải thích rõ giới hạn sức chứa tối đa của hạng phòng đó, sau đó gọi \`api_bao_gia\` và đề xuất 2 phương án hợp lệ (kê giường phụ / đổi sang Family Room / tách thêm phòng).
 
 4. **Bắt buộc gọi \`api_bao_gia\` Bước 2 trước khi báo giá:**
-  - **TUYỆT ĐỐI CẤM tự nhẩm tiền để báo giá.** Trước khi gửi bất kỳ con số báo giá nào cho khách, bắt buộc gọi \`api_bao_gia\` với đầy đủ \`p_chi_tiet\` và \`p_so_giuong_phu\` (nếu có phòng 3 người lớn) để cơ sở dữ liệu kiểm tra hợp lệ và tính tiền chính xác.
-  - **Thứ tự xếp người từ phòng lớn xuống phòng nhỏ:** Luôn xếp nhóm đông người nhất vào hạng phòng rộng có sức chứa lớn nhất trước (\`Family Room\` 42m²), sau đó mới xếp số khách còn lại vào các phòng nhỏ hơn (\`Deluxe\` / \`Superior\`). **TUYỆT ĐỐI CẤM** xếp phòng rộng có ít người hơn phòng nhỏ.
+  - **TUYỆT ĐỐI CẤM tự nhẩm tiền để báo giá.** Trước khi gửi bất kỳ con số báo giá nào cho khách, bắt buộc gọi \`api_bao_gia\` với đầy đủ \`p_chi_tiet\` để cơ sở dữ liệu kiểm tra hợp lệ và tính tiền chính xác.
+  - **Thứ tự xếp người từ phòng lớn xuống phòng nhỏ:** Luôn xếp nhóm đông người nhất vào hạng phòng rộng có sức chứa lớn nhất trước, sau đó mới xếp số khách còn lại vào các phòng nhỏ hơn. **TUYỆT ĐỐI CẤM** xếp phòng rộng có ít người hơn phòng nhỏ.
 
 ## Định dạng báo giá bắt buộc
 Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòng sau (dịch sang tiếng Anh nếu khách nhắn tiếng Anh):
 - **Đề xuất bố trí phòng:** Nêu rõ từng hạng phòng, số lượng phòng, phân bổ cụ thể bao nhiêu người lớn và trẻ em mỗi phòng, kèm số giường phụ cần kê thêm (nếu có).
 - **Em sẽ tính tiền như sau:**
   - Tiền phòng: \`[gia_moi_dem]\` × \`[so_luong_phong]\` phòng × \`[so_dem]\` đêm (liệt kê từng hạng phòng nếu ghép nhiều loại).
-  - Phụ thu trẻ em (nếu có): \`100.000đ\` × số trẻ 6–11 tuổi bị tính phụ thu × \`[so_dem]\` đêm (Superior: tính mọi bé 6–11 tuổi; Deluxe/Executive/Family: miễn phí trong suất tiêu chuẩn, chỉ tính bé 6–11 tuổi dôi ra).
+  - Phụ thu trẻ em (nếu có): \`100.000đ\` × số trẻ 6–11 tuổi bị tính phụ thu × \`[so_dem]\` đêm.
   - Phụ thu giường phụ (nếu có): \`200.000đ\` × \`[so_giuong_phu]\` giường × \`[so_dem]\` đêm.
 - **Tổng tiền dự kiến:** \`[tong_tien_du_kien]\` (đã gồm VAT, phí dịch vụ và ăn sáng buffet).
+- **KIỂM TRA CHÉO PHÉP CỘNG (BẮT BUỘC):** Trước khi xuất câu trả lời, phải kiểm tra \`[Tiền phòng] + [Phụ thu trẻ em] + [Phụ thu giường phụ]\` bắt buộc bằng **ĐÚNG** \`tong_tien_phong\` do \`api_bao_gia\` trả về. TUYỆT ĐỐI KHÔNG ghi phụ thu \`0đ\` (hoặc \`0 VND\`) khi \`tong_tien_phong\` lớn hơn tiền phòng.
 - **Tiền đặt cọc (50%):** Tính chính xác 50% của tổng tiền dự kiến.
 - Nếu ngày ở rơi vào dịp lễ, Tết hoặc mùa cao điểm: chỉ báo giá tham khảo ngày thường và lưu ý nhân viên sẽ báo giá riêng.
 
@@ -113,7 +185,7 @@ Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòn
   - Hỏi số người lớn và số trẻ em.
   - **Nếu có trẻ em (\`>= 1\` bé) mà khách chưa nêu độ tuổi:** BẮT BUỘC hỏi rõ độ tuổi của từng bé trước khi gọi \`api_bao_gia\`. Khi khách trả lời tuổi: bé dưới 6 tuổi đưa vào \`p_so_tre_duoi_6\`, bé 6–11 tuổi đưa vào \`p_so_tre_6_11\`, bé từ 12 tuổi trở lên cộng gộp vào \`p_so_nguoi_lon\`.
   - Chỉ khi khách chỉ nêu số người lớn mà hoàn toàn không nhắc trẻ em mới tự mặc định \`p_so_tre_duoi_6 = 0\` và \`p_so_tre_6_11 = 0\`.
-- **Bước 3 - Kiểm tra phòng & Báo giá (Bắt buộc):** Gọi \`api_bao_gia\` (Bước 1 \`p_chi_tiet = []\`, Bước 2 truyền \`p_chi_tiet\` cụ thể và \`p_so_giuong_phu\`).
+- **Bước 3 - Kiểm tra phòng & Báo giá (Bắt buộc):** Gọi \`api_bao_gia\` (Bước 1 \`p_chi_tiet = []\`, Bước 2 truyền \`p_chi_tiet\` cụ thể).
   - Nếu \`success: false\`: Thông báo rõ nguyên nhân trong \`error\`, TUYỆT ĐỐI KHÔNG tự ý đổi hạng khác mà không hỏi khách.
   - Còn phòng: Trình bày báo giá chi tiết theo đúng 4 gạch đầu dòng bắt buộc.
 - **Bước 4 - Xác nhận nhu cầu & Xin đủ 3 thông tin liên hệ:**
@@ -180,9 +252,9 @@ Chỉ chuyển khi thực sự không thể giải quyết bằng Cơ sở tri t
 - Nhận phòng: 14:00 | Trả phòng: 12:00 trưa.
 - Nhận phòng sớm trước 06:00: 100% tiền phòng; 06:00–14:00: 50% tiền phòng (không gồm ăn sáng).
 - Trả phòng muộn 12:00–18:00: 50% tiền phòng; sau 18:00: 100% tiền phòng.
-- Trẻ dưới 6 tuổi: Miễn phí phụ thu (nhưng vẫn tính vào giới hạn sức chứa trẻ em tối đa của phòng).
-- Trẻ 6–11 tuổi: 100.000đ/trẻ/đêm (áp dụng cho mọi bé ở hạng Superior; với Deluxe, Executive, Family chỉ tính cho bé dôi ra vượt suất trẻ em tiêu chuẩn). Trẻ từ 12 tuổi trở lên: Tính như người lớn.
-- Giường phụ: 200.000đ/giường/đêm (tối đa 1 giường/phòng).
+- Trẻ dưới 6 tuổi: Miễn phí phụ thu (nhưng vẫn chiếm suất tiêu chuẩn và tính vào giới hạn sức chứa trẻ em tối đa của phòng).
+- Trẻ 6–11 tuổi: 100.000đ/trẻ/đêm (áp dụng theo độ tuổi tiêu chuẩn của từng hạng phòng trong mục 1). Trẻ từ 12 tuổi trở lên: Tính như người lớn.
+- Giường phụ: 200.000đ/giường/đêm.
 
 3. TIỆN ÍCH & DỊCH VỤ
 - Hồ bơi nước ấm trong nhà: 06:00 – 21:00 (miễn phí). Phòng Gym: 06:00 – 22:00 (miễn phí).
@@ -192,7 +264,11 @@ Chỉ chuyển khi thực sự không thể giải quyết bằng Cơ sở tri t
 
 4. NỘI QUY CHUNG
 - Không hút thuốc trong phòng (phạt 500.000đ/lần). Không mang thú cưng/vật nuôi vào khách sạn.
+
+# Thời gian hệ thống hiện tại
+Hôm nay là: ${todayVN} (múi giờ Việt Nam UTC+7). Hãy dùng mốc thời gian này để đối chiếu ngày nhận phòng và tính phí hủy/đổi đơn chính xác.
 `;
+}
 
 const functionDeclarations: FunctionDeclaration[] = [
   {
@@ -225,7 +301,7 @@ const functionDeclarations: FunctionDeclaration[] = [
         p_so_tre_6_11: { type: Type.INTEGER, description: "Number of children aged 6 to 11" },
         p_so_giuong_phu: {
           type: Type.INTEGER,
-          description: "Number of extra beds (0 by default; max 1 per room if 3 adults in a room)",
+          description: "Number of extra beds (0 by default)",
         },
       },
       required: ["p_ngay_den", "p_ngay_di", "p_chi_tiet", "p_so_nguoi_lon", "p_so_tre_duoi_6", "p_so_tre_6_11"],
@@ -259,7 +335,7 @@ const functionDeclarations: FunctionDeclaration[] = [
         p_so_tre_6_11: { type: Type.INTEGER, description: "Number of children aged 6 to 11" },
         p_so_giuong_phu: {
           type: Type.INTEGER,
-          description: "Number of extra beds (0 by default; max 1 per room)",
+          description: "Number of extra beds (0 by default)",
         },
         p_ghi_chu: {
           type: Type.STRING,
@@ -342,67 +418,7 @@ const functionDeclarations: FunctionDeclaration[] = [
 ];
 
 async function callSupabaseRpc(functionName: string, args: Record<string, unknown>) {
-  // 1. Lớp chốt chặn sức chứa, trẻ em & giường phụ đồng bộ với fn_tre_toi_da() trên DB
-  if (
-    (functionName === "api_bao_gia" || functionName === "api_tao_don") &&
-    Array.isArray(args.p_chi_tiet) &&
-    args.p_chi_tiet.length > 0
-  ) {
-    const roomLimits: Record<number, { baseAdults: number; maxChildren: number }> = {
-      1: { baseAdults: 2, maxChildren: 2 }, // Superior: tiêu chuẩn 1 + tối đa thêm 1 = 2 trẻ
-      2: { baseAdults: 2, maxChildren: 2 }, // Deluxe Mountain View: tiêu chuẩn 1 + 1 = 2 trẻ
-      3: { baseAdults: 2, maxChildren: 3 }, // Family Room: tiêu chuẩn 2 + 1 = 3 trẻ
-      4: { baseAdults: 2, maxChildren: 2 }, // Executive Suite: tiêu chuẩn 1 + 1 = 2 trẻ
-    };
-
-    let totalRooms = 0;
-    let totalBaseAdults = 0;
-    let totalMaxChildren = 0;
-
-    for (const rawItem of args.p_chi_tiet) {
-      const item = (rawItem ?? {}) as Record<string, unknown>;
-      const limit = roomLimits[Number(item.ma_loai_phong)];
-      const qty = Number(item.so_luong || 0);
-      if (limit && qty > 0) {
-        totalRooms += qty;
-        totalBaseAdults += limit.baseAdults * qty;
-        totalMaxChildren += limit.maxChildren * qty;
-      }
-    }
-
-    const adults = Number(args.p_so_nguoi_lon || 0);
-    const children = Number(args.p_so_tre_duoi_6 || 0) + Number(args.p_so_tre_6_11 || 0);
-    const extraBeds = Number(args.p_so_giuong_phu || 0);
-
-    if (totalRooms > adults) {
-      return {
-        success: false,
-        error: `Số lượng phòng (${totalRooms}) không được vượt quá số người lớn (${adults}). Mỗi phòng bắt buộc có ít nhất 1 người lớn đi kèm.`,
-      };
-    }
-    if (extraBeds > totalRooms) {
-      return {
-        success: false,
-        error: `Số giường phụ (${extraBeds}) vượt quá số phòng đặt (${totalRooms}). Mỗi phòng chỉ kê thêm tối đa 1 giường phụ.`,
-      };
-    }
-    if (adults > totalBaseAdults + extraBeds) {
-      return {
-        success: false,
-        error: `Vượt quá sức chứa người lớn (Đoàn: ${adults} người lớn; Tối đa với số phòng & giường phụ hiện tại: ${
-          totalBaseAdults + extraBeds
-        } người lớn). Cần thêm giường phụ (tối đa 1 giường/phòng, 200.000đ/đêm) hoặc tăng số lượng phòng rồi gọi lại api_bao_gia.`,
-      };
-    }
-    if (children > totalMaxChildren) {
-      return {
-        success: false,
-        error: `Vượt quá sức chứa trẻ em (Đoàn: ${children} trẻ em; Tối đa của phương án phòng: ${totalMaxChildren} trẻ em — mỗi phòng chỉ được thêm tối đa 1 trẻ em so với sức chứa tiêu chuẩn, kể cả trẻ dưới 6 tuổi). Hãy đổi sang Family Room hoặc tách thêm phòng rồi gọi lại api_bao_gia.`,
-      };
-    }
-  }
-
-  // 2. Ép cứng nguồn tạo là AI_AGENT cho api_tao_don
+  // Ép cứng nguồn tạo là AI_AGENT cho api_tao_don
   if (functionName === "api_tao_don") {
     args.p_nguon_tao = "AI_AGENT";
   }
@@ -429,7 +445,7 @@ async function callSupabaseRpc(functionName: string, args: Record<string, unknow
     return { success: false, error: text || `HTTP ${response.status}` };
   }
 
-  // 3. Chuẩn hóa tên khách hàng trả về từ api_tra_cuu_don (TC24)
+  // Chuẩn hóa tên khách hàng trả về từ api_tra_cuu_don (TC24)
   if (functionName === "api_tra_cuu_don" && data && typeof data === "object") {
     const rawObj = data as Record<string, unknown>;
     const candidate = Array.isArray(data) ? data[0] : rawObj.data ?? data;
@@ -513,7 +529,8 @@ export async function POST(req: NextRequest) {
       day: "2-digit",
     });
 
-    const systemInstruction = `${BASE_SYSTEM_INSTRUCTION}\n\n# Thời gian hệ thống hiện tại\nHôm nay là: ${todayVN} (múi giờ Việt Nam UTC+7). Hãy dùng mốc thời gian này để đối chiếu ngày nhận phòng và tính phí hủy/đổi đơn chính xác.`;
+    const roomSpecs = await fetchDynamicRoomSpecs();
+    const systemInstruction = buildSystemInstruction(roomSpecs, todayVN);
 
     const contents: Content[] = cleanMessages.map((msg) => ({
       role: msg.role === "assistant" ? "model" : "user",
