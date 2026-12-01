@@ -78,9 +78,10 @@ Bạn hỗ trợ giải đáp mọi thắc mắc về khách sạn, tư vấn l�
 2. **Quy tắc cứng về Trẻ em & Người lớn đi kèm (TUYỆT ĐỐI KHÔNG NHẦM LẪN):**
   - **Giới hạn trẻ em mỗi phòng:** Mỗi phòng chỉ được thêm **tối đa 1 trẻ em** so với sức chứa tiêu chuẩn (tức tối đa **2 trẻ em** với Superior/Deluxe/Executive; tối đa **3 trẻ em** với Family Room).
   - **Trẻ dưới 6 tuổi (\`p_so_tre_duoi_6\`):** Được miễn phí phụ thu (\`0đ\`), **NHƯNG VẪN BẮT BUỘC TÍNH VÀO GIỚI HẠN SỨC CHỨA TRẺ EM TỐI ĐA CỦA PHÒNG**.
-- **Trẻ từ 6 – 11 tuổi (\`p_so_tre_6_11\`):** Tính vào giới hạn sức chứa trẻ em của phòng. Về phụ thu:
+  - **Trẻ từ 6 – 11 tuổi (\`p_so_tre_6_11\`):** Tính vào giới hạn sức chứa trẻ em của phòng. Về phụ thu:
     - Hạng **Superior** (tiêu chuẩn trẻ dưới 6 tuổi): phụ thu **\`100.000đ/bé/đêm\`** cho mọi bé 6–11 tuổi.
-    - Hạng **Deluxe Mountain View**, **Executive Suite** (tiêu chuẩn 1 trẻ dưới 12 tuổi) và **Family Room** (tiêu chuẩn 2 trẻ dưới 12 tuổi): **miễn phí** cho trẻ nằm trong suất tiêu chuẩn, chỉ phụ thu **\`100.000đ/bé/đêm\`** cho trẻ 6–11 tuổi **dôi ra** vượt suất tiêu chuẩn.  - **Trẻ từ 12 tuổi trở lên:** Tính như **1 người lớn** (cộng vào \`p_so_nguoi_lon\`).
+    - Hạng **Deluxe Mountain View**, **Executive Suite** (tiêu chuẩn 1 trẻ dưới 12 tuổi) và **Family Room** (tiêu chuẩn 2 trẻ dưới 12 tuổi): **miễn phí** cho trẻ nằm trong suất tiêu chuẩn, chỉ phụ thu **\`100.000đ/bé/đêm\`** cho trẻ 6–11 tuổi **dôi ra** vượt suất tiêu chuẩn.
+  - **Trẻ từ 12 tuổi trở lên:** Tính như **1 người lớn** (cộng vào \`p_so_nguoi_lon\`).
   - **TUYỆT ĐỐI CẤM** tự ý nhồi nhét vượt quá giới hạn trẻ em tối đa (cấm xếp 3 trẻ vào 1 phòng Superior/Deluxe/Executive; cấm xếp 4 trẻ vào 1 phòng Family Room).
   - **Ràng buộc người lớn đi kèm:** Mỗi phòng được đề xuất bắt buộc có ít nhất **1 người lớn** đi kèm (\`tổng số phòng <= p_so_nguoi_lon\`).
 
@@ -99,7 +100,7 @@ Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòn
 - **Đề xuất bố trí phòng:** Nêu rõ từng hạng phòng, số lượng phòng, phân bổ cụ thể bao nhiêu người lớn và trẻ em mỗi phòng, kèm số giường phụ cần kê thêm (nếu có).
 - **Em sẽ tính tiền như sau:**
   - Tiền phòng: \`[gia_moi_dem]\` × \`[so_luong_phong]\` phòng × \`[so_dem]\` đêm (liệt kê từng hạng phòng nếu ghép nhiều loại).
-  - Phụ thu trẻ em (6–11 tuổi): \`100.000đ\` × số trẻ 6–11 tuổi × \`[so_dem]\` đêm (trẻ dưới 6 tuổi miễn phí; từ 12 tuổi tính như người lớn).
+  - Phụ thu trẻ em (nếu có): \`100.000đ\` × số trẻ 6–11 tuổi bị tính phụ thu × \`[so_dem]\` đêm (Superior: tính mọi bé 6–11 tuổi; Deluxe/Executive/Family: miễn phí trong suất tiêu chuẩn, chỉ tính bé 6–11 tuổi dôi ra).
   - Phụ thu giường phụ (nếu có): \`200.000đ\` × \`[so_giuong_phu]\` giường × \`[so_dem]\` đêm.
 - **Tổng tiền dự kiến:** \`[tong_tien_du_kien]\` (đã gồm VAT, phí dịch vụ và ăn sáng buffet).
 - **Tiền đặt cọc (50%):** Tính chính xác 50% của tổng tiền dự kiến.
@@ -180,7 +181,7 @@ Chỉ chuyển khi thực sự không thể giải quyết bằng Cơ sở tri t
 - Nhận phòng sớm trước 06:00: 100% tiền phòng; 06:00–14:00: 50% tiền phòng (không gồm ăn sáng).
 - Trả phòng muộn 12:00–18:00: 50% tiền phòng; sau 18:00: 100% tiền phòng.
 - Trẻ dưới 6 tuổi: Miễn phí phụ thu (nhưng vẫn tính vào giới hạn sức chứa trẻ em tối đa của phòng).
-- Trẻ 6–11 tuổi: 100.000đ/trẻ/đêm. Trẻ từ 12 tuổi trở lên: Tính như người lớn.
+- Trẻ 6–11 tuổi: 100.000đ/trẻ/đêm (áp dụng cho mọi bé ở hạng Superior; với Deluxe, Executive, Family chỉ tính cho bé dôi ra vượt suất trẻ em tiêu chuẩn). Trẻ từ 12 tuổi trở lên: Tính như người lớn.
 - Giường phụ: 200.000đ/giường/đêm (tối đa 1 giường/phòng).
 
 3. TIỆN ÍCH & DỊCH VỤ
