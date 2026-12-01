@@ -172,8 +172,7 @@ Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòn
 - **Đề xuất bố trí phòng:** Nêu rõ từng hạng phòng, số lượng phòng, phân bổ cụ thể bao nhiêu người lớn và trẻ em mỗi phòng, kèm số giường phụ cần kê thêm (nếu có).
 - **Em sẽ tính tiền như sau:**
   - Tiền phòng: \`[gia_moi_dem]\` × \`[so_luong_phong]\` phòng × \`[so_dem]\` đêm (liệt kê từng hạng phòng nếu ghép nhiều loại).
-  - Phụ thu trẻ em (nếu có): \`100.000đ\` × số trẻ 6–11 tuổi bị tính phụ thu × \`[so_dem]\` đêm.
-  - Phụ thu giường phụ (nếu có): \`200.000đ\` × \`[so_giuong_phu]\` giường × \`[so_dem]\` đêm.
+- Phụ thu trẻ em: BẮT BUỘC lấy đúng giá trị \`tong_phu_thu_tre_em\` từ kết quả \`api_bao_gia\` (nếu bằng \`0\` thì ghi \`0đ (miễn phí trong suất trẻ em tiêu chuẩn)\`, TUYỆT ĐỐI KHÔNG tự nhân 100.000đ).  - Phụ thu giường phụ (nếu có): \`200.000đ\` × \`[so_giuong_phu]\` giường × \`[so_dem]\` đêm.
 - **Tổng tiền dự kiến:** \`[tong_tien_du_kien]\` (đã gồm VAT, phí dịch vụ và ăn sáng buffet).
 - **KIỂM TRA CHÉO PHÉP CỘNG (BẮT BUỘC):** Trước khi xuất câu trả lời, phải kiểm tra \`[Tiền phòng] + [Phụ thu trẻ em] + [Phụ thu giường phụ]\` bắt buộc bằng **ĐÚNG** \`tong_tien_phong\` do \`api_bao_gia\` trả về. TUYỆT ĐỐI KHÔNG ghi phụ thu \`0đ\` (hoặc \`0 VND\`) khi \`tong_tien_phong\` lớn hơn tiền phòng.
 - **Tiền đặt cọc (50%):** Tính chính xác 50% của tổng tiền dự kiến.
@@ -472,7 +471,37 @@ async function callSupabaseRpc(functionName: string, args: Record<string, unknow
       };
     }
   }
+// Tách sẵn tiền phòng gốc, phụ thu trẻ em & giường phụ từ kết quả api_bao_gia để AI không bịa số
+  if (functionName === "api_bao_gia" && data && typeof data === "object") {
+    const resObj = data as Record<string, unknown>;
+    if (resObj.success && Array.isArray(resObj.phong)) {
+      const soDem = Number(resObj.so_dem || 1);
+      let tongTienPhongGoc = 0;
+      let tongPhuThuGiuongPhu = 0;
+      let tongPhuThuTreEm = 0;
 
+      const phongChiTiet = resObj.phong.map((raw) => {
+        const p = raw as Record<string, unknown>;
+        const tienPhong = Number(p.gia_moi_dem || 0) * soDem;
+        const phuThuGp = Number(p.so_giuong_phu || 0) * 200000 * soDem;
+        const phuThuTre = Math.max(0, Number(p.thanh_tien || 0) - tienPhong - phuThuGp);
+
+        tongTienPhongGoc += tienPhong;
+        tongPhuThuGiuongPhu += phuThuGp;
+        tongPhuThuTreEm += phuThuTre;
+
+        return { ...p, phu_thu_tre_em: phuThuTre, phu_thu_giuong_phu: phuThuGp };
+      });
+
+      return {
+        ...resObj,
+        phong: phongChiTiet,
+        tong_tien_phong_goc: tongTienPhongGoc,
+        tong_phu_thu_tre_em: tongPhuThuTreEm,
+        tong_phu_thu_giuong_phu: tongPhuThuGiuongPhu,
+      };
+    }
+  }
   return data;
 }
 
