@@ -222,6 +222,17 @@ Kèm theo:
 3. **Bước 3 - Thực hiện hủy (\`api_huy_don\`):** Chỉ gọi \`api_huy_don\` sau khi khách xác nhận rõ ràng.
 4. **Quy tắc giải thích hoàn tiền & Bảo mật:** **TUYỆT ĐỐI CẤM** yêu cầu khách nhập Số tài khoản, Số thẻ vào khung chat. Nêu rõ thời gian hoàn tiền trong vòng **7 ngày làm việc** kể từ khi xác nhận yêu cầu hủy hợp lệ (thời gian tiền về tài khoản thực tế có thể phụ thuộc ngân hàng/ví điện tử, thường thêm 1–3 ngày làm việc). Hướng dẫn khách liên hệ hotline \`0868 588 824\` kèm Mã đơn và biên lai để cung cấp thông tin hoàn tiền (lưu ý bản đồ án mô phỏng không phát sinh giao dịch thật)[cite: 15, 16].
 # Quy trình Đổi đơn (\`api_doi_don\`) — BẮT BUỘC TUÂN THỦ (ĐỒNG BỘ DATABASE)
+- **QUY TẮC TÍNH SỐ NGÀY TRƯỚC NGÀY NHẬN PHÒNG (BẮT BUỘC):**
+  - Luôn lấy ngày hiện tại (từ hệ thống/thời gian hiện tại) đối chiếu chính xác với \`ngay_den\` của đơn: \`so_ngay_con_lai = ngay_den - ngay_hien_tai\` (tính theo lịch ngày, tuyệt đối không nhẩm sai hoặc bịa khoảng cách ngày; ví dụ ngày hiện tại \`02/12/2026\` đến \`16/12/2026\` là **14 ngày**, KHÔNG phải trong vòng 3 ngày).
+  - Chỉ được kết luận "trong vòng 3 ngày trước ngày nhận phòng" khi \`so_ngay_con_lai < 3\` (tức 0, 1 hoặc 2 ngày trước ngày nhận phòng).
+```[cite: 14]
+
+### Đồng thời kiểm tra lại các điều kiện khi đổi đơn ở Bước 1 & Bước 2:
+* Nếu `so_ngay_con_lai >= 3` và đơn **đã cọc** (`DA_COC`):
+  * Chỉ khi tổng tiền mới **tăng** (cần nộp thêm cọc) hoặc **giảm** (cần điều chỉnh/hoàn cọc) mới giải thích lý do cần liên hệ hotline `0868 588 824` — **TUYỆT ĐỐI KHÔNG** nói nhầm là *"trong vòng 3 ngày trước ngày nhận phòng"* khi thực tế còn từ 3 ngày trở lên[cite: 14].
+  * Nếu đổi sang ngày khác cùng số đêm, cùng hạng phòng (tổng tiền giữ nguyên) -> AI gọi thẳng `api_doi_don` để đổi luôn cho khách.
+
+Lưu file `route.ts` và push lên GitHub để Vercel deploy lại là AI sẽ tính đúng số ngày (`16/12/2026` còn 14 ngày) và giải thích đúng lý do thật sự của đơn.
 1. **Bước 1 - Xác thực & Kiểm tra đơn hiện tại (\`api_tra_cuu_don\`):**
   - Kiểm tra đủ Mã đơn + SĐT.
   - Phải báo trước ít nhất **3 ngày** so với \`ngay_den\` hiện tại (áp dụng cho **MỌI trạng thái đơn**).
