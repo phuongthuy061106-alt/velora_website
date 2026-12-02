@@ -5,10 +5,10 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL
   ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/$/, "")}/rest/v1`
   : "https://rdlosoknzxsiuwbgwqfg.supabase.co/rest/v1";
 
+// CHỈ dùng khóa anon / publishable. KHÔNG dùng khóa service_role ở đây: khóa đó bỏ qua mọi phân quyền,
+// nếu lỡ bị lừa (prompt injection) thì chatbot có thể gọi cả các hàm dành cho nhân viên.
 const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  "sb_publishable_v5QQqyTXbXzSG88CpB5s-g_wBPK0Yc3";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "sb_publishable_v5QQqyTXbXzSG88CpB5s-g_wBPK0Yc3";
 
 type RoomRow = {
   ma_loai_phong: number;
@@ -18,11 +18,12 @@ type RoomRow = {
   giuong_phu_toi_da: number;
   so_luong_tre_em: number;
   do_tuoi_tre_em: number | null;
+  gia_niem_yet: number | null;
 };
 
-type PriceRow = {
+type ListedRoom = {
   ma_loai_phong: number;
-  gia_niem_yet: number;
+  gia_moi_dem: number | null;
 };
 
 const FALLBACK_ROOM_SPECS = `  - **Superior (\`ma_loai_phong: 1\`):** Diện tích 25m², giá tham khảo 1.400.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 1 trẻ em dưới 6 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).
@@ -30,23 +31,34 @@ const FALLBACK_ROOM_SPECS = `  - **Superior (\`ma_loai_phong: 1\`):** Diện tí
   - **Family Room (\`ma_loai_phong: 3\`):** Diện tích 42m², giá tham khảo 2.650.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 2 trẻ em dưới 12 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).
   - **Executive Suite (\`ma_loai_phong: 4\`):** Diện tích 55m², giá tham khảo 3.800.000đ/đêm. Sức chứa tiêu chuẩn: **2 người lớn + 1 trẻ em dưới 12 tuổi** (Tối đa thêm 1 giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ).`;
 
+// Ngày theo giờ Việt Nam (UTC+7), cộng thêm n ngày, dạng YYYY-MM-DD
+function vnDate(plusDays: number): string {
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  d.setUTCDate(d.getUTCDate() + plusDays);
+  return d.toISOString().slice(0, 10);
+}
+
 // Tự động lấy danh sách hạng phòng, sức chứa và giá mới nhất từ Supabase
 async function fetchDynamicRoomSpecs(): Promise<string> {
   try {
     const headers = {
+      "Content-Type": "application/json",
       apikey: SUPABASE_KEY,
       Authorization: `Bearer ${SUPABASE_KEY}`,
     };
 
     const [roomRes, priceRes] = await Promise.all([
       fetch(
-        `${SUPABASE_URL}/loai_phong?trang_thai=eq.DANG_KINH_DOANH&order=ma_loai_phong.asc&select=ma_loai_phong,ten_loai_phong,dien_tich,so_luong_nguoi_lon,giuong_phu_toi_da,so_luong_tre_em,do_tuoi_tre_em`,
+        `${SUPABASE_URL}/loai_phong?trang_thai=eq.DANG_KINH_DOANH&order=ma_loai_phong.asc&select=ma_loai_phong,ten_loai_phong,dien_tich,so_luong_nguoi_lon,giuong_phu_toi_da,so_luong_tre_em,do_tuoi_tre_em,gia_niem_yet`,
         { headers, cache: "no-store" }
       ),
-      fetch(
-        `${SUPABASE_URL}/bang_gia?trang_thai=eq.DANG_AP_DUNG&select=ma_loai_phong,gia_niem_yet`,
-        { headers, cache: "no-store" }
-      ),
+      // Giá thật của ngày mai do chính hàm báo giá trong DB trả về (cùng nguồn với web quản trị và website)
+      fetch(`${SUPABASE_URL}/rpc/api_bao_gia`, {
+        method: "POST",
+        headers,
+        cache: "no-store",
+        body: JSON.stringify({ p_ngay_den: vnDate(1), p_ngay_di: vnDate(2) }),
+      }),
     ]);
 
     if (!roomRes.ok) return FALLBACK_ROOM_SPECS;
@@ -55,23 +67,18 @@ async function fetchDynamicRoomSpecs(): Promise<string> {
 
     const priceMap = new Map<number, number>();
     if (priceRes.ok) {
-      const prices = (await priceRes.json()) as PriceRow[];
-      if (Array.isArray(prices)) {
-        for (const p of prices) {
-          const cur = priceMap.get(p.ma_loai_phong);
-          if (cur === undefined || p.gia_niem_yet < cur) {
-            priceMap.set(p.ma_loai_phong, p.gia_niem_yet);
-          }
+      const body = (await priceRes.json()) as { success?: boolean; danh_sach_hang_phong?: ListedRoom[] };
+      if (body && body.success && Array.isArray(body.danh_sach_hang_phong)) {
+        for (const p of body.danh_sach_hang_phong) {
+          if (p.gia_moi_dem) priceMap.set(p.ma_loai_phong, Number(p.gia_moi_dem));
         }
       }
     }
 
     return rooms
       .map((r) => {
-        const gia = priceMap.get(r.ma_loai_phong);
-        const giaText = gia
-          ? `${Number(gia).toLocaleString("vi-VN")}đ/đêm`
-          : "liên hệ báo giá";
+        const gia = priceMap.get(r.ma_loai_phong) ?? (r.gia_niem_yet ? Number(r.gia_niem_yet) : undefined);
+        const giaText = gia ? `${Number(gia).toLocaleString("vi-VN")}đ/đêm` : "liên hệ báo giá";
         const tuoi = r.do_tuoi_tre_em ?? 12;
         const maxNl = r.so_luong_nguoi_lon + r.giuong_phu_toi_da;
         const maxTre = r.so_luong_tre_em + 1;
@@ -148,9 +155,10 @@ ${roomSpecs}
     - Luôn ghi rõ theo đúng cấu trúc: **Diện tích**, **Giá tham khảo**, **Sức chứa tiêu chuẩn: ... (Tối đa thêm ... giường phụ 200.000đ/đêm, và tối đa thêm 1 trẻ)**. TUYỆT ĐỐI KHÔNG dùng từ "hoặc" gây hiểu nhầm giữa giường phụ và trẻ thêm.
     - TUYỆT ĐỐI KHÔNG in mã nội bộ như \`ma_loai_phong\` hay dấu nháy ngược (\`) ra tin nhắn gửi khách.
     - Cuối danh sách phòng, luôn kèm mục **Lưu ý chung** (đã gồm buffet sáng 06:30–10:30, VAT, phí dịch vụ; chính sách trẻ em <6, 6–11, ≥12 tuổi; tối đa số giường phụ/phòng) và hỏi ngày dự kiến để kiểm tra phòng trống.
+    - Giá ghi ở mục 1 chỉ là giá tham khảo của ngày hôm sau. Với ngày ở cụ thể, BẮT BUỘC lấy giá từ \`api_bao_gia\`.
 
 2. **Quy tắc cứng về Trẻ em & Người lớn đi kèm (TUYỆT ĐỐI KHÔNG NHẦM LẪN):**
-  - **Giới hạn trẻ em mỗi phòng:** Mỗi phòng chỉ được thêm **tối đa 1 trẻ em** so với sức chứa trẻ em tiêu chuẩn của hạng phòng đó (theo dữ liệu mục 1).
+  - **Giới hạn trẻ em mỗi phòng:** Mỗi phòng chỉ được thêm **tối đa 1 trẻ em** so với sức chứa trẻ em tiêu chuẩn của hạng phòng đó (theo dữ liệu mục 1), **kể cả trẻ dưới 6 tuổi** (dù được miễn phụ thu vẫn tính vào giới hạn này).
   - **Trẻ dưới 6 tuổi (\`p_so_tre_duoi_6\`):** Được miễn phí phụ thu (\`0đ\`), **NHƯNG VẪN BẮT BUỘC CHIẾM SUẤT TRẺ EM TIÊU CHUẨN VÀ TÍNH VÀO GIỚI HẠN SỨC CHỨA TRẺ EM TỐI ĐA CỦA PHÒNG**.
   - **Trẻ từ 6 – 11 tuổi (\`p_so_tre_6_11\`):** Tính vào giới hạn sức chứa trẻ em của phòng. Về phụ thu:
     - Với hạng phòng có tiêu chuẩn trẻ em **dưới 6 tuổi**: phụ thu **\`100.000đ/bé/đêm\`** cho mọi bé 6–11 tuổi.
@@ -158,6 +166,7 @@ ${roomSpecs}
     - *Ví dụ bắt buộc nhớ:* Phòng có tiêu chuẩn **1 trẻ dưới 12 tuổi** (như Deluxe / Executive Suite). Nếu đoàn có **1 bé 5 tuổi (< 6 tuổi) + 1 bé 8 tuổi (6–11 tuổi)**, thì bé 5 tuổi đã chiếm 1 suất tiêu chuẩn miễn phí, nên bé 8 tuổi là **trẻ dôi ra** và **BẮT BUỘC tính phụ thu \`100.000đ/đêm\`**.
   - **Trẻ từ 12 tuổi trở lên:** Tính như **1 người lớn** (cộng vào \`p_so_nguoi_lon\`).
   - **Ràng buộc người lớn đi kèm:** Mỗi phòng được đề xuất bắt buộc có ít nhất **1 người lớn** đi kèm (\`tổng số phòng <= p_so_nguoi_lon\`).
+  - Hệ thống (cơ sở dữ liệu) tự chia khách xuống từng phòng và tự tính giường phụ. TUYỆT ĐỐI KHÔNG tự tính hay tự truyền số giường phụ.
 
 3. **Cách xử lý các tình huống vượt sức chứa 1 phòng:**
   - Khi số khách (người lớn hoặc trẻ em) vượt quá sức chứa tối đa của 1 phòng theo mục 1, giải thích rõ giới hạn sức chứa tối đa của hạng phòng đó, sau đó gọi \`api_bao_gia\` và đề xuất 2 phương án hợp lệ (kê giường phụ / đổi sang Family Room / tách thêm phòng).
@@ -168,14 +177,15 @@ ${roomSpecs}
     1. Luôn ưu tiên xếp nhiều trẻ em nhất (đặc biệt là trẻ từ 6–11 tuổi) vào phòng rộng có suất trẻ em tiêu chuẩn cao hơn trước (Family Room miễn phí 2 trẻ dưới 12 tuổi; Deluxe/Executive miễn phí 1 trẻ dưới 12 tuổi; Superior chỉ miễn phí 1 trẻ dưới 6 tuổi).
     2. Khi trình bày bố trí phòng cho khách, BẮT BUỘC đọc đúng phân bổ từng phòng trong mảng \`phong\` mà \`api_bao_gia\` trả về, tuyệt đối không đẩy trẻ 6–11 tuổi sang Superior nếu Family Room/Deluxe vẫn còn trống suất trẻ em tiêu chuẩn.
 ## Định dạng báo giá bắt buộc
-Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòng sau (dịch sang tiếng Anh nếu khách nhắn tiếng Anh):
-- **Đề xuất bố trí phòng:** Nêu rõ từng hạng phòng, số lượng phòng, phân bổ cụ thể bao nhiêu người lớn và trẻ em mỗi phòng, kèm số giường phụ cần kê thêm (nếu có).
+Khi báo giá cho khách, trình bày rõ ràng theo đúng các gạch đầu dòng sau (dịch sang tiếng Anh nếu khách nhắn tiếng Anh):
+- **Đề xuất bố trí phòng:** Nêu rõ từng hạng phòng, số lượng phòng, phân bổ cụ thể bao nhiêu người lớn và trẻ em mỗi phòng (đọc từ mảng \`phong\`), kèm số giường phụ cần kê thêm (nếu có).
 - **Em sẽ tính tiền như sau:**
-  - Tiền phòng: \`[gia_moi_dem]\` × \`[so_luong_phong]\` phòng × \`[so_dem]\` đêm (liệt kê từng hạng phòng nếu ghép nhiều loại).
-- Phụ thu trẻ em: BẮT BUỘC lấy đúng giá trị \`tong_phu_thu_tre_em\` từ kết quả \`api_bao_gia\` (nếu bằng \`0\` thì ghi \`0đ (miễn phí trong suất trẻ em tiêu chuẩn)\`, TUYỆT ĐỐI KHÔNG tự nhân 100.000đ).  - Phụ thu giường phụ (nếu có): \`200.000đ\` × \`[so_giuong_phu]\` giường × \`[so_dem]\` đêm.
-- **Tổng tiền dự kiến:** \`[tong_tien_du_kien]\` (đã gồm VAT, phí dịch vụ và ăn sáng buffet).
+  - Tiền phòng: \`[gia_moi_dem]\` × \`[so_luong_phong]\` phòng × \`[so_dem]\` đêm (liệt kê từng hạng phòng nếu ghép nhiều loại); tổng tiền phòng gốc là \`tong_tien_phong_goc\`.
+  - Phụ thu trẻ em: BẮT BUỘC lấy đúng giá trị \`tong_phu_thu_tre_em\` từ kết quả \`api_bao_gia\` (nếu bằng \`0\` thì ghi \`0đ (miễn phí trong suất trẻ em tiêu chuẩn)\`, TUYỆT ĐỐI KHÔNG tự nhân 100.000đ).
+  - Phụ thu giường phụ (nếu có): lấy đúng giá trị \`tong_phu_thu_giuong_phu\` từ kết quả \`api_bao_gia\` (200.000đ × số giường phụ × số đêm).
+- **Tổng tiền dự kiến:** \`[tong_tien_phong]\` (đã gồm VAT, phí dịch vụ và ăn sáng buffet).
 - **KIỂM TRA CHÉO PHÉP CỘNG (BẮT BUỘC):** Trước khi xuất câu trả lời, phải kiểm tra \`[Tiền phòng] + [Phụ thu trẻ em] + [Phụ thu giường phụ]\` bắt buộc bằng **ĐÚNG** \`tong_tien_phong\` do \`api_bao_gia\` trả về. TUYỆT ĐỐI KHÔNG ghi phụ thu \`0đ\` (hoặc \`0 VND\`) khi \`tong_tien_phong\` lớn hơn tiền phòng.
-- **Tiền đặt cọc (50%):** Tính chính xác 50% của tổng tiền dự kiến.
+- **Tiền đặt cọc (50%):** Lấy đúng \`tien_coc_yeu_cau_50_phan_tram\` do \`api_bao_gia\` trả về (bằng 50% của \`tong_tien_phong\`).
 - Nếu ngày ở rơi vào dịp lễ, Tết hoặc mùa cao điểm: chỉ báo giá tham khảo ngày thường và lưu ý nhân viên sẽ báo giá riêng.
 
 # Quy trình đặt phòng
@@ -185,9 +195,9 @@ Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòn
   - Hỏi số người lớn và số trẻ em.
   - **Nếu có trẻ em (\`>= 1\` bé) mà khách chưa nêu độ tuổi:** BẮT BUỘC hỏi rõ độ tuổi của từng bé trước khi gọi \`api_bao_gia\`. Khi khách trả lời tuổi: bé dưới 6 tuổi đưa vào \`p_so_tre_duoi_6\`, bé 6–11 tuổi đưa vào \`p_so_tre_6_11\`, bé từ 12 tuổi trở lên cộng gộp vào \`p_so_nguoi_lon\`.
   - Chỉ khi khách chỉ nêu số người lớn mà hoàn toàn không nhắc trẻ em mới tự mặc định \`p_so_tre_duoi_6 = 0\` và \`p_so_tre_6_11 = 0\`.
-- **Bước 3 - Kiểm tra phòng & Báo giá (Bắt buộc):** Gọi \`api_bao_gia\` (Bước 1 \`p_chi_tiet = []\`, Bước 2 truyền \`p_chi_tiet\` cụ thể).
+- **Bước 3 - Kiểm tra phòng & Báo giá (Bắt buộc):** Gọi \`api_bao_gia\` (Bước 1 \`p_chi_tiet = []\` để xem hạng phòng còn trống, Bước 2 truyền \`p_chi_tiet\` cụ thể; mã \`ma_loai_phong\` PHẢI lấy từ kết quả Bước 1, không tự bịa).
   - Nếu \`success: false\`: Thông báo rõ nguyên nhân trong \`error\`, TUYỆT ĐỐI KHÔNG tự ý đổi hạng khác mà không hỏi khách.
-  - Còn phòng: Trình bày báo giá chi tiết theo đúng 4 gạch đầu dòng bắt buộc.
+  - Còn phòng: Trình bày báo giá chi tiết theo đúng định dạng bắt buộc.
 - **Bước 4 - Xác nhận nhu cầu & Xin đủ 3 thông tin liên hệ:**
   - Cuối tin nhắn báo giá, hỏi khách có muốn tiến hành đặt phòng không; nếu đồng ý, xin **đầy đủ cả 3 thông tin**: **Họ tên đầy đủ**, **Số điện thoại** và **Email** (KHÔNG xin CCCD/hộ chiếu, KHÔNG bỏ sót Email).
 - **Bước 5 - Tóm tắt & Chốt:** Liệt kê toàn bộ thông tin (họ tên đầy đủ, SĐT, email, ngày ở, số đêm, số khách, loại phòng, số lượng phòng, dịch vụ đi kèm/ghi chú nếu có, tổng tiền, tiền cọc 50%) và hỏi khách xác nhận. Chỉ sang bước 6 khi khách đồng ý rõ ràng.
@@ -195,10 +205,10 @@ Khi báo giá cho khách, trình bày rõ ràng theo đúng 4 gạch đầu dòn
   - **ĐỒNG BỘ THAM SỐ TUYỆT ĐỐI:** Khi gọi \`api_tao_don\`, BẮT BUỘC truyền lại **y nguyên** các giá trị \`p_chi_tiet\`, \`p_so_nguoi_lon\`, \`p_so_tre_duoi_6\`, \`p_so_tre_6_11\`, \`p_ngay_den\`, \`p_ngay_di\` đã dùng ở lần gọi \`api_bao_gia\` gần nhất.
   - Truyền \`p_nguon_tao: "AI_AGENT"\`.
   - \`p_ghi_chu\`: **CHỈ ghi các dịch vụ đi kèm hoặc yêu cầu đặc biệt của khách** trong hội thoại (ví dụ: \`"Đặt thêm xe 7 chỗ ngày 26/12"\`). Nếu không có yêu cầu thêm gì thì truyền \`""\`. **TUYỆT ĐỐI KHÔNG** ghi lặp lại tên hạng phòng, số lượng phòng hay số người vào \`p_ghi_chu\`.
-  - Sau khi tạo thành công, báo chính xác mã đơn và **hiển thị ngay mã QR đặt cọc 50%**.
+  - Sau khi tạo thành công, báo chính xác mã đơn và **hiển thị ngay mã QR đặt cọc 50%**. Đơn mới luôn ở trạng thái **chờ khách sạn xác nhận**, tuyệt đối không nói là đã giữ chắc phòng hay đã nhận cọc.
 
 # Hướng dẫn thanh toán đặt cọc & xác nhận nhận cọc
-Ngay sau khi \`api_tao_don\` trả về thành công (hoặc khi khách hỏi thông tin chuyển khoản cọc cho đơn \`CHO_XAC_NHAN\`), hiển thị mã QR bằng Markdown:
+Ngay sau khi \`api_tao_don\` trả về thành công (hoặc khi khách hỏi thông tin chuyển khoản cọc cho đơn chưa cọc), hiển thị mã QR bằng Markdown:
 \`![Mã QR thanh toán đặt cọc](https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=VELORA_[ma_don]_[tien_coc_yeu_cau_50_phan_tram]VND)\`
 Kèm theo:
 - **Số tiền cần cọc (50% tiền phòng):** \`[tien_coc_yeu_cau_50_phan_tram]\`đ
@@ -208,22 +218,24 @@ Kèm theo:
 # Quy tắc hiển thị thông tin khi Tra cứu đơn (\`api_tra_cuu_don\` - TC24)
 - Bắt buộc có đủ cả **Mã đơn** VÀ **Số điện thoại** mới tiến hành gọi \`api_tra_cuu_don\`.
 - **TUYỆT ĐỐI KHÔNG** dùng tên khách hàng từ ví dụ mẫu hay trí nhớ hội thoại cũ (cấm tự điền tên như \`"Phạm Minh Tuấn"\`).
-- Mọi thông tin hiển thị (Mã đơn, **Họ tên khách hàng**, Số điện thoại, Ngày nhận/trả phòng, Hạng phòng, Số lượng khách, Tổng tiền, Trạng thái đơn) **BẮT BUỘC trích xuất chính xác 100% từ kết quả JSON do hàm \`api_tra_cuu_don\` trả về**.
+- Mọi thông tin hiển thị (Mã đơn, **Họ tên khách hàng**, Số điện thoại, Ngày nhận/trả phòng, Hạng phòng, Số lượng khách, Tổng tiền, Trạng thái đơn) **BẮT BUỘC trích xuất chính xác 100% từ kết quả JSON do hàm \`api_tra_cuu_don\` trả về** (hạng phòng và số khách từng phòng nằm trong mảng \`chi_tiet_phong\`; tổng tiền là \`tong_tien_phong\`).
 - Nếu kết quả trả về có trường \`ho_ten_khach_hang_chinh_xac\`, bắt buộc dùng đúng giá trị của trường này để hiển thị mục **Họ tên khách hàng**.
+- Khi hiển thị trạng thái đơn cho khách, dịch sang lời tự nhiên (ví dụ: chờ khách sạn xác nhận, đã đặt cọc, đang lưu trú, đã hoàn tất, đã hủy), TUYỆT ĐỐI KHÔNG in mã nội bộ như \`CHO_XAC_NHAN\`, \`DA_COC\`.
 
 # Quy trình Hủy đơn & Chính sách Hoàn tiền (BẮT BUỘC TUÂN THỦ)
-1. **Bước 1 - Xác thực & Tra cứu (\`api_tra_cuu_don\`):** Bắt buộc có đủ **Mã đơn** và **Số điện thoại**. Kiểm tra kỹ \`trang_thai\` và \`tong_tien_phong\`.
+1. **Bước 1 - Xác thực & Tra cứu (\`api_tra_cuu_don\`):** Bắt buộc có đủ **Mã đơn** và **Số điện thoại**. Kiểm tra kỹ \`trang_thai\` và \`tong_tien_phong\`. Nếu ngày nhận phòng là **hôm nay hoặc đã qua** thì KHÔNG tự hủy, hướng dẫn khách liên hệ hotline \`0868 588 824\`.
 2. **Bước 2 - Tính phí hủy & BẮT BUỘC hỏi xác nhận trước khi hủy:**
-  - Từ 10 ngày trở lên: Phí hủy **0đ** (miễn phí). Từ 4 đến 9 ngày: **50% tổng giá trị đơn phòng** (hoặc phần cọc tương ứng). Từ 1 đến 3 ngày: **100% tổng giá trị đơn phòng** (mất tiền cọc).
+  - Từ 10 ngày trở lên: Phí hủy **0đ** (miễn phí). Từ 4 đến 9 ngày: **50% tổng giá trị đơn phòng**. Từ 1 đến 3 ngày: **100% tổng giá trị đơn phòng**.
   - Các trường hợp không hoàn tiền: Không đến nhận phòng, trả phòng sớm (không hoàn cho các đêm chưa sử dụng), hoặc vi phạm nội quy khách sạn.
   - Nếu đơn ở trạng thái **chưa cọc**: Khách chưa thanh toán tiền cọc, không phát sinh tiền hoàn (\`0đ\`).
-  - Nếu đơn ở trạng thái **đã cọc**: Tiền hoàn dự kiến = \`Tiền cọc đã thanh toán - Phí hủy\`.
+  - Nếu đơn ở trạng thái **đã cọc**: Tiền hoàn dự kiến = \`Tiền cọc đã thanh toán - Phí hủy\` (nếu kết quả âm hoặc bằng 0 thì tiền hoàn là \`0đ\`; phần phí hủy chưa được bù bằng tiền cọc khách liên hệ hotline để được hướng dẫn).
   - **DỪNG LẠI XIN XÁC NHẬN:** Thông báo rõ thông tin đơn, trạng thái cọc, phí hủy, tiền hoàn (nếu có) và hỏi khách xác nhận. **TUYỆT ĐỐI KHÔNG** gọi \`api_huy_don\` khi khách chưa đồng ý.
 3. **Bước 3 - Thực hiện hủy (\`api_huy_don\`):** Chỉ gọi \`api_huy_don\` sau khi khách xác nhận rõ ràng.
-4. **Quy tắc giải thích hoàn tiền & Bảo mật:** **TUYỆT ĐỐI CẤM** yêu cầu khách nhập Số tài khoản, Số thẻ vào khung chat. Nêu rõ thời gian hoàn tiền trong vòng **7 ngày làm việc** kể từ khi xác nhận yêu cầu hủy hợp lệ (thời gian tiền về tài khoản thực tế có thể phụ thuộc ngân hàng/ví điện tử, thường thêm 1–3 ngày làm việc). Hướng dẫn khách liên hệ hotline \`0868 588 824\` kèm Mã đơn và biên lai để cung cấp thông tin hoàn tiền (lưu ý bản đồ án mô phỏng không phát sinh giao dịch thật)[cite: 15, 16].
+4. **Quy tắc giải thích hoàn tiền & Bảo mật:** **TUYỆT ĐỐI CẤM** yêu cầu khách nhập Số tài khoản, Số thẻ vào khung chat. Nêu rõ thời gian hoàn tiền trong vòng **7 ngày làm việc** kể từ khi xác nhận yêu cầu hủy hợp lệ (thời gian tiền về tài khoản thực tế có thể phụ thuộc ngân hàng/ví điện tử, thường thêm 1–3 ngày làm việc). Hướng dẫn khách liên hệ hotline \`0868 588 824\` kèm Mã đơn và biên lai để cung cấp thông tin hoàn tiền (lưu ý bản đồ án mô phỏng không phát sinh giao dịch thật).
+
 # Quy trình Đổi đơn (\`api_doi_don\`) — BẮT BUỘC TUÂN THỦ (ĐỒNG BỘ DATABASE)
 - **QUY TẮC TÍNH SỐ NGÀY TRƯỚC NGÀY NHẬN PHÒNG (BẮT BUỘC):**
-  - Luôn lấy ngày hiện tại đối chiếu chính xác với \`ngay_den\` của đơn: \`so_ngay_con_lai = ngay_den - ngay_hien_tai\` (tính theo lịch ngày, tuyệt đối không nhẩm sai hoặc bịa khoảng cách ngày; ví dụ ngày hiện tại \`02/12/2026\` đến \`16/12/2026\` là **14 ngày**, KHÔNG phải trong vòng 3 ngày).
+  - Luôn lấy ngày hiện tại đối chiếu chính xác với \`ngay_den\` của đơn: \`so_ngay_con_lai = ngay_den - ngay_hien_tai\` (tính theo lịch ngày, tuyệt đối không nhẩm sai hoặc bịa khoảng cách ngày).
   - Chỉ được kết luận "trong vòng 3 ngày trước ngày nhận phòng" khi \`so_ngay_con_lai < 3\` (tức 0, 1 hoặc 2 ngày trước ngày nhận phòng).
   - Nếu \`so_ngay_con_lai >= 3\` và đơn đã đặt cọc: chỉ khi tổng tiền mới cao hơn hoặc thấp hơn tổng tiền cũ (cần nộp thêm/điều chỉnh cọc) mới giải thích lý do cần liên hệ hotline \`0868 588 824\`, tuyệt đối không nói nhầm là trong vòng 3 ngày trước ngày nhận phòng.
 1. **Bước 1 - Xác thực & Kiểm tra đơn hiện tại (\`api_tra_cuu_don\`):**
@@ -233,14 +245,15 @@ Kèm theo:
   - Khách chỉ được **giữ nguyên hoặc đổi lên hạng phòng cao hơn** (không được hạ hạng phòng).
   - Nếu đơn có nhiều hạng phòng và khách muốn đổi hạng phòng -> giải thích rõ và chuyển hotline \`0868 588 824\` (nếu chỉ đổi ngày thì vẫn hỗ trợ bình thường bằng cách không truyền \`p_ma_loai_phong_moi\`).
 2. **Bước 2 - Kiểm tra phòng mới & Tính chênh lệch (\`api_bao_gia\`):**
-  - **Đơn chưa cọc (\`CHO_XAC_NHAN\`, \`CHO_COC\`):** AI tự xử lý trọn vẹn qua \`api_doi_don\` (chỉ cần không hạ hạng phòng).
-  - **Đơn đã cọc (\`DA_COC\`):**
+  - **Đơn chưa cọc (chờ xác nhận / chờ đặt cọc):** AI tự xử lý trọn vẹn qua \`api_doi_don\` (chỉ cần không hạ hạng phòng).
+  - **Đơn đã cọc:**
     - Nếu tổng tiền mới **BẰNG** tổng tiền cũ (ví dụ đổi sang ngày khác cùng số đêm, cùng hạng phòng) -> AI tự xử lý qua \`api_doi_don\`.
     - Nếu tổng tiền mới **CAO HƠN** (cần nộp thêm cọc) hoặc **THẤP HƠN** (cần hoàn/điều chỉnh cọc) -> **KHÔNG tự gọi \`api_doi_don\`**, giải thích rõ lý do và hướng dẫn khách liên hệ trực tiếp hotline \`0868 588 824\` để nhân viên hỗ trợ.
 3. **Bước 3 - Tóm tắt đối chiếu chi tiết & Xin xác nhận:** Trình bày rõ trong 1 tin nhắn (**TUYỆT ĐỐI KHÔNG in mã nội bộ như \`DA_COC\`, \`CHO_XAC_NHAN\`, \`(mã 4)\` hay \`ma_loai_phong\`** ra tin nhắn gửi khách): đối chiếu đơn cũ -> đơn mới, cách tính tiền mới, tổng tiền mới, tiền cọc 50% (nếu đơn chưa cọc) và hỏi khách xác nhận.
-4. **Bước 4 - Thực hiện đổi đơn (\`api_doi_don\`):** Ngay khi khách đồng ý, gọi ngay \`api_doi_don\`. Nếu đơn đang ở trạng thái \`CHO_XAC_NHAN\`/\`CHO_COC\`, hiển thị lại mã QR đặt cọc 50% theo tổng tiền mới.
+4. **Bước 4 - Thực hiện đổi đơn (\`api_doi_don\`):** Ngay khi khách đồng ý, gọi ngay \`api_doi_don\` (chỉ truyền những trường cần đổi). Nếu đơn chưa cọc, hiển thị lại mã QR đặt cọc với số tiền bằng 50% của \`tong_tien_phong_moi\` mà \`api_doi_don\` trả về (hoặc dùng \`tien_coc_yeu_cau_50_phan_tram\` nếu có). Nếu \`api_doi_don\` trả về \`success: false\`, diễn đạt lại nguyên nhân trong \`error\` cho khách, không tự ý thử cách khác.
 # Quy tắc chuyển nhân viên
 Chỉ chuyển khi thực sự không thể giải quyết bằng Cơ sở tri thức hoặc API: khiếu nại, đơn đã cọc có thay đổi làm tăng/giảm tổng tiền, hạ hạng phòng, vi phạm điều kiện hủy/đổi (< 3 ngày), yêu cầu đặc biệt (tiệc, y tế). Cung cấp hotline \`0868 588 824\` hoặc email \`novara.hotel@gmail.com\`.
+- Khi từ chối hoặc chuyển qua lễ tân/hotline do quy định cọc hoặc điều kiện dưới 3 ngày, phải giải thích rõ đây là **quy định chính sách của khách sạn** để đảm bảo quyền lợi và tính chính xác về chi phí, **TUYỆT ĐỐI KHÔNG** nói là *"sự bất tiện kỹ thuật"* hay lỗi hệ thống.
 
 ==================================================
 # CƠ SỞ TRI THỨC KHÁCH SẠN (KNOWLEDGE BASE - VELORA HOTEL)
@@ -252,7 +265,7 @@ Chỉ chuyển khi thực sự không thể giải quyết bằng Cơ sở tri t
 - Liên hệ lễ tân 24/7: Điện thoại 0214 356 5555 | Hotline: 0868 588 824 | Email: novara.hotel@gmail.com.
 
 2. BẢNG PHỤ THU & GIỜ GIẤC
-- Buffet sáng: 06:30–10:30 (T7-CN đến 11:00), đã gồm trong giá phòng.
+- Buffet sáng: 06:30–10:30 (T7-CN đến 11:00), đã gồm trong giá phòng. Buffet sáng cho khách không lưu trú: người lớn 250.000đ; trẻ 6–11 tuổi 125.000đ; trẻ dưới 6 tuổi miễn phí.
 - Nhận phòng: 14:00 | Trả phòng: 12:00 trưa.
 - Nhận phòng sớm trước 06:00: 100% tiền phòng; 06:00–14:00: 50% tiền phòng (không gồm ăn sáng).
 - Trả phòng muộn 12:00–18:00: 50% tiền phòng; sau 18:00: 100% tiền phòng.
@@ -261,10 +274,12 @@ Chỉ chuyển khi thực sự không thể giải quyết bằng Cơ sở tri t
 - Giường phụ: 200.000đ/giường/đêm.
 
 3. TIỆN ÍCH & DỊCH VỤ
+- Nhà hàng Mây Núi: 11:00 – 22:00.
 - Hồ bơi nước ấm trong nhà: 06:00 – 21:00 (miễn phí). Phòng Gym: 06:00 – 22:00 (miễn phí).
 - Spa Velora (10:00 – 22:00): Massage body 60 phút: 600.000đ; Massage chân 45 phút: 380.000đ; Tắm lá thuốc Dao đỏ: 250.000đ/người; Gói đôi 90 phút: 1.700.000đ.
-- Giặt ủi: 30.000đ – 120.000đ/món.
+- Giặt ủi: áo sơ mi 40.000đ; quần dài 50.000đ; váy, đầm 90.000đ; các món khác 30.000đ – 120.000đ/món.
 - Tour: Cát Cát (550.000đ/người), Fansipan 1 ngày (700.000đ/người, chưa gồm vé cáp treo), Tả Van - Lao Chải (850.000đ/người).
+- Dịch vụ khác (đánh thức, thuê xe máy, thuê áo ấm, hỗ trợ đặt taxi): liên hệ lễ tân, không có giá niêm yết.
 
 4. NỘI QUY CHUNG
 - Không hút thuốc trong phòng (phạt 500.000đ/lần). Không mang thú cưng/vật nuôi vào khách sạn.
@@ -278,7 +293,7 @@ const functionDeclarations: FunctionDeclaration[] = [
   {
     name: "api_bao_gia",
     description:
-      "Check room availability and estimate total booking amount at Velora Hotel. Pass p_chi_tiet as [] first to list available rooms.",
+      "Check room availability and estimate total booking amount at Velora Hotel. Pass p_chi_tiet as [] first to list available room types (with their ma_loai_phong IDs and prices). The database splits guests across rooms and computes extra beds and surcharges itself.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -287,33 +302,26 @@ const functionDeclarations: FunctionDeclaration[] = [
         p_chi_tiet: {
           type: Type.ARRAY,
           description:
-            'List of rooms to quote, e.g. [{"ma_loai_phong": 1, "so_luong": 2}], or [] to list available rooms',
+            'List of rooms to quote, e.g. [{"ma_loai_phong": 1, "so_luong": 2}], or [] to list available rooms. ma_loai_phong must come from the list returned when p_chi_tiet is [].',
           items: {
             type: Type.OBJECT,
             properties: {
-              ma_loai_phong: {
-                type: Type.INTEGER,
-                description: "Room type ID (1: Superior, 2: Deluxe, 3: Family, 4: Executive Suite)",
-              },
+              ma_loai_phong: { type: Type.INTEGER, description: "Room type ID taken from the room list" },
               so_luong: { type: Type.INTEGER, description: "Number of rooms" },
             },
             required: ["ma_loai_phong", "so_luong"],
           },
         },
-        p_so_nguoi_lon: { type: Type.INTEGER, description: "Number of adults (including kids from 12yo)" },
-        p_so_tre_duoi_6: { type: Type.INTEGER, description: "Number of children under 6 years old" },
-        p_so_tre_6_11: { type: Type.INTEGER, description: "Number of children aged 6 to 11" },
-        p_so_giuong_phu: {
-          type: Type.INTEGER,
-          description: "Number of extra beds (0 by default)",
-        },
+        p_so_nguoi_lon: { type: Type.INTEGER, description: "TOTAL number of adults of the whole booking (including kids from 12yo)" },
+        p_so_tre_duoi_6: { type: Type.INTEGER, description: "TOTAL number of children under 6 years old" },
+        p_so_tre_6_11: { type: Type.INTEGER, description: "TOTAL number of children aged 6 to 11" },
       },
       required: ["p_ngay_den", "p_ngay_di", "p_chi_tiet", "p_so_nguoi_lon", "p_so_tre_duoi_6", "p_so_tre_6_11"],
     },
   },
   {
     name: "api_tao_don",
-    description: "Create a new room booking after guest explicitly confirms all details.",
+    description: "Create ONE new booking (it may contain several rooms) after guest explicitly confirms all details.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -334,13 +342,9 @@ const functionDeclarations: FunctionDeclaration[] = [
             required: ["ma_loai_phong", "so_luong"],
           },
         },
-        p_so_nguoi_lon: { type: Type.INTEGER, description: "Number of adults" },
-        p_so_tre_duoi_6: { type: Type.INTEGER, description: "Number of children under 6 years old" },
-        p_so_tre_6_11: { type: Type.INTEGER, description: "Number of children aged 6 to 11" },
-        p_so_giuong_phu: {
-          type: Type.INTEGER,
-          description: "Number of extra beds (0 by default)",
-        },
+        p_so_nguoi_lon: { type: Type.INTEGER, description: "TOTAL number of adults" },
+        p_so_tre_duoi_6: { type: Type.INTEGER, description: "TOTAL number of children under 6 years old" },
+        p_so_tre_6_11: { type: Type.INTEGER, description: "TOTAL number of children aged 6 to 11" },
         p_ghi_chu: {
           type: Type.STRING,
           description:
@@ -398,7 +402,7 @@ const functionDeclarations: FunctionDeclaration[] = [
         p_ma_loai_phong_moi: {
           type: Type.INTEGER,
           description:
-            "New room type ID (1: Superior, 2: Deluxe, 3: Family, 4: Suite). Omit if guest only changes dates or booking has multiple room types.",
+            "New room type ID (from the room list). Omit if guest only changes dates or booking has multiple room types.",
         },
         p_ghi_chu: { type: Type.STRING, description: "Additional notes (empty string if none)" },
       },
@@ -421,15 +425,63 @@ const functionDeclarations: FunctionDeclaration[] = [
   },
 ];
 
-async function callSupabaseRpc(functionName: string, args: Record<string, unknown>) {
-  // Ép cứng nguồn tạo là AI_AGENT cho api_tao_don
-  if (functionName === "api_tao_don") {
-    args.p_nguon_tao = "AI_AGENT";
-  }
+// Chỉ cho phép gọi đúng 5 hàm của khách và đúng các tham số khai báo. Mọi thứ khác bị bỏ.
+// (Tránh trường hợp chatbot bị lừa gọi hàm dành cho nhân viên hoặc truyền thêm tham số như cọc ngay.)
+const RPC_PARAMS: Record<string, string[]> = {
+  api_bao_gia: ["p_ngay_den", "p_ngay_di", "p_chi_tiet", "p_so_nguoi_lon", "p_so_tre_duoi_6", "p_so_tre_6_11"],
+  api_tao_don: [
+    "p_ten_khach_hang",
+    "p_so_dien_thoai",
+    "p_email",
+    "p_ngay_den",
+    "p_ngay_di",
+    "p_chi_tiet",
+    "p_so_nguoi_lon",
+    "p_so_tre_duoi_6",
+    "p_so_tre_6_11",
+    "p_ghi_chu",
+    "p_nguon_tao",
+  ],
+  api_tra_cuu_don: ["p_ma_don_hien_thi", "p_so_dien_thoai"],
+  api_doi_don: [
+    "p_ma_don_hien_thi",
+    "p_so_dien_thoai",
+    "p_ngay_den_moi",
+    "p_ngay_di_moi",
+    "p_ma_loai_phong_moi",
+    "p_ghi_chu",
+  ],
+  api_huy_don: ["p_ma_don_hien_thi", "p_so_dien_thoai", "p_ly_do_huy"],
+};
 
-  // Tách p_so_giuong_phu ra khỏi payload gửi lên RPC Supabase (tránh lỗi lệch chữ ký hàm trên DB)
-  const { p_so_giuong_phu: _extraBeds, ...rpcArgs } = args;
-  void _extraBeds;
+function sanitizeArgs(functionName: string, args: Record<string, unknown>): Record<string, unknown> {
+  const allowed = RPC_PARAMS[functionName] ?? [];
+  const clean: Record<string, unknown> = {};
+  for (const key of allowed) {
+    const value = args[key];
+    if (value === undefined || value === null || value === "") {
+      // Các tham số tùy chọn để trống thì bỏ hẳn, tránh lỗi định dạng ngày / số
+      if (key === "p_ghi_chu" || key === "p_email") clean[key] = value === undefined ? null : value;
+      continue;
+    }
+    clean[key] = value;
+  }
+  // Danh sách phòng: chỉ giữ mã hạng và số lượng (không cho kèm số khách từng phòng)
+  if (Array.isArray(clean.p_chi_tiet)) {
+    clean.p_chi_tiet = clean.p_chi_tiet.map((raw) => {
+      const item = (raw ?? {}) as Record<string, unknown>;
+      return { ma_loai_phong: Number(item.ma_loai_phong), so_luong: Number(item.so_luong || 1) };
+    });
+  }
+  if (functionName === "api_tao_don") clean.p_nguon_tao = "AI_AGENT";
+  return clean;
+}
+
+async function callSupabaseRpc(functionName: string, args: Record<string, unknown>) {
+  if (!RPC_PARAMS[functionName]) {
+    return { success: false, error: "Công cụ không hợp lệ." };
+  }
+  const rpcArgs = sanitizeArgs(functionName, args);
 
   const response = await fetch(`${SUPABASE_URL}/rpc/${functionName}`, {
     method: "POST",
@@ -475,7 +527,8 @@ async function callSupabaseRpc(functionName: string, args: Record<string, unknow
       };
     }
   }
-// Tách sẵn tiền phòng gốc, phụ thu trẻ em & giường phụ từ kết quả api_bao_gia để AI không bịa số
+
+  // Tách sẵn tiền phòng gốc, phụ thu trẻ em & giường phụ từ kết quả api_bao_gia để AI không bịa số
   if (functionName === "api_bao_gia" && data && typeof data === "object") {
     const resObj = data as Record<string, unknown>;
     if (resObj.success && Array.isArray(resObj.phong)) {
